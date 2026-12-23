@@ -8,211 +8,216 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.css" integrity="sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK" crossorigin="anonymous">
 <script defer src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.js" integrity="sha384-X6kbdejl82fAIaiA17OIV7LfhWyT6rQvwuUjE6h1+vcrMM+DMjVkzy6lgHDrNksF" crossorigin="anonymous"></script>
 <style>
-  :root { color-scheme: dark; --bg:#060706; --card:#121412; --key:#232723; --text:#f4f6f3; --dim:#a7aea6; --green:#66d11f; --red:#ff6a55;
-    --wide:'Avenir Next Condensed','Bahnschrift','Roboto Condensed','Arial Narrow',sans-serif;
-    --cut:polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px); }
-  * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.45 system-ui,sans-serif; }
-  main { max-width:560px; margin:auto; padding:0 12px 40px; display:grid; gap:12px; }
-  header { padding:22px 4px 6px; display:grid; gap:8px; }
-  h1 { font:italic 800 clamp(1.45rem,7vw,2rem)/1 var(--wide); margin:0; display:flex; align-items:center; gap:12px; }
-  h1::before { content:''; flex:none; width:30px; height:30px; background:var(--green); clip-path:polygon(45% 0,100% 0,55% 100%,0 100%); }
-  p { margin:0; color:var(--dim); }
-  section, main > details { background:var(--card); clip-path:var(--cut); padding:18px 16px; }
-  section { display:grid; gap:12px; }
-  main > details { padding:2px 16px; }
-  main > details > summary { cursor:pointer; min-height:48px; display:flex; align-items:center; justify-content:space-between; font:italic 700 1.1rem var(--wide); }
-  main > details > summary::after { content:'+'; color:var(--green); font-size:1.5rem; }
-  main > details[open] > summary::after { content:'–'; }
-  main > details > section { padding:4px 0 14px; clip-path:none; }
-  h2 { font:italic 800 1.4rem/1 var(--wide); margin:0; }
-  .stats { margin:0; display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:14px 10px; }
-  .stats dt { color:var(--dim); font-size:.85rem; }
-  .stats dd { margin:0; font:800 1.8rem/1.1 var(--wide); font-variant-numeric:tabular-nums; }
-  #tripStats > div:first-child dd { color:var(--green); font-size:2.6rem; }
-  #history > summary { min-height:44px; display:flex; align-items:center; cursor:pointer; }
-  #trips { display:grid; gap:18px; margin-bottom:14px; }
-  #trips dd { font-size:1.3rem; }
-  .row { display:flex; gap:8px; flex-wrap:wrap; }
-  .row > * { flex:1 1 120px; min-width:0; }
-  button, select, input[type=number], input[type=search] { font:inherit; min-height:50px; border:0; border-radius:0; background:var(--key); color:var(--text); padding:8px 14px; width:100%; }
-  main button { cursor:pointer; clip-path:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px); }
-  main button.main { background:var(--green); color:#071002; font:italic 800 1.2rem var(--wide); }
-  main button:disabled { opacity:.45; cursor:default; }
-  :focus-visible { outline:3px solid #fff; outline-offset:-4px; }
-  main button.main:focus-visible { outline-color:#071002; }
+  @font-face { font-family:'Saira Condensed'; font-weight:700; font-display:swap; src:url(fonts/saira-condensed-700.woff2) format('woff2'); }
+  @font-face { font-family:Saira; font-weight:100 900; font-display:swap; src:url(fonts/saira.woff2) format('woff2'); }
+  :root { color-scheme:light; --green:#6fd420; --black:#0a0f08; --red:#d3210f; --bg:#fff; --soft:#edf1e8; --ink:#10160d; --dim:#55604f; --line:#d5dccf; --ok:#2f9e00; --bad:#b81c0c;
+    --cb:0px; --cl:0px; --ct:0px; --wide:'Saira Condensed','Avenir Next Condensed','Roboto Condensed','Arial Narrow',sans-serif; }
+  [data-mode=night] { color-scheme:dark; --bg:#10150e; --soft:#1f271b; --ink:#f1f6ed; --dim:#a9b5a2; --line:#313b2c; --ok:#6fd420; --bad:#ff8674; }
+  * { box-sizing:border-box; min-width:0; }
   [hidden] { display:none !important; }
+  html, body { height:100%; overflow:hidden; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.45 Saira,system-ui,sans-serif; }
+  h1, h2, p, dl, dd { margin:0; }
+  h1 { font:700 2.3rem/1 var(--wide); } h2 { font:700 1.4rem/1.1 var(--wide); }
   a { color:inherit; }
-  .small { font-size:.8rem; }
-  #searchForm input { flex:1 1 100%; }
-  #results, #routes { display:grid; gap:8px; }
-  #results button, #routes button { text-align:left; border-left:5px solid transparent; }
-  #routes button[aria-pressed=true] { border-left-color:var(--green); background:#26371b; font-weight:650; }
-  #ring { transition:stroke-dasharray 1s linear; }
-  #cue { display:grid; justify-items:center; text-align:center; }
-  #gauge { position:relative; width:min(100%,330px); aspect-ratio:33/24; }
-  #gauge > svg { position:absolute; inset:0; width:100%; height:100%; }
-  #cueIcon { position:absolute; left:50%; top:13%; width:36%; transform:translateX(-50%); }
-  #cueIcon svg, #turnIcon svg { display:block; width:100%; }
-  #cueDist { position:absolute; inset:auto 0 11%; font:800 2.7rem/1 var(--wide); font-variant-numeric:tabular-nums; }
-  #cueText { margin-top:10px; font:italic 800 1.6rem/1.15 var(--wide); }
-  #cueStreet { font-size:1.1rem; color:var(--text); }
-  #turnIcon { width:84px; margin:auto; }
-  #mapBox { position:relative; }
-  #map { height:400px; clip-path:var(--cut); color:#222; background:#0c0e0c; }
-  .navigating #map { height:max(46vh,360px); }
-  .navigating header, .navigating #conn:has(#state.ready) { display:none; }
-  .navigating main { padding-top:12px; }
-  #mapKeys { position:absolute; right:10px; top:10px; display:grid; gap:6px; }
-  main #mapKeys button, main #locate { width:48px; min-height:48px; padding:0; display:grid; place-items:center; background:#060706; }
-  main #locate { position:absolute; left:10px; bottom:14px; }
-  #theme span { font:800 .62rem/1 var(--wide); }
-  main #mapKeys #theme { align-content:center; gap:3px; }
-  #speed { position:absolute; left:10px; bottom:14px; width:88px; height:88px; display:grid; place-content:center; text-align:center; background:#060706; color:#fff; clip-path:polygon(26% 3%,74% 3%,100% 50%,74% 97%,26% 97%,0 50%); }
-  #speed strong { font:800 2.3rem/.95 var(--wide); font-variant-numeric:tabular-nums; }
-  #speed span { font-size:.75rem; color:var(--dim); }
-  main #speed:not([hidden]) + #locate { left:106px; }
-  .bigmap #speed { bottom:28px; }
-  #speed.over { background:#c81e14; } #speed.over span { color:#fff; }
-  #limit { position:absolute; left:26px; bottom:110px; width:56px; height:56px; box-sizing:border-box; display:grid; place-items:center; border:6px solid #d9251c; border-radius:50%; background:#fff; color:#111; font:800 1.25rem/1 var(--wide); }
-  .bigmap #limit { bottom:124px; }
-  #radar { position:absolute; left:10px; top:10px; padding:10px 14px; display:flex; align-items:center; gap:9px; background:#c81e14; color:#fff; font:800 1.05rem/1.1 var(--wide); font-variant-numeric:tabular-nums; }
-  .bigmap #radar { top:105px; }
-  #limit[hidden], #radar[hidden] { display:none; }
-  main #locate.away, main #mapKeys button[aria-pressed=true] { background:var(--green); color:#071002; }
-  #mapCue { position:absolute; left:10px; right:68px; top:10px; min-height:84px; padding:10px 14px; display:flex; align-items:center; gap:12px; background:#060706; clip-path:var(--cut); }
-  #mapCueIcon { width:60px; flex:none; }
-  #mapCueDist { display:block; font:800 2.2rem/1 var(--wide); }
-  #mapCueText { font:italic 700 1.1rem/1.2 var(--wide); }
-  .bigmap { overflow:hidden; }
-  .bigmap section { clip-path:none; }
-  .bigmap #mapBox { position:fixed; inset:0; z-index:10; background:var(--bg); }
-  .bigmap #map, .bigmap.navigating #map { height:100%; clip-path:none; }
-  .bigmap #locate { bottom:28px; }
-  body:not(.bigmap) #mapCue { display:none; }
-  #map button { clip-path:none; min-height:0; }
-  label { display:grid; gap:4px; color:var(--dim); font-size:.9rem; }
-  label.check { display:flex; align-items:center; gap:8px; }
-  input[type=checkbox] { width:20px; height:20px; accent-color:var(--green); flex:none; }
-  #state { font:italic 700 1.25rem/1.2 var(--wide); }
-  #state.ready { color:var(--green); }
-  #state.error { color:var(--red); }
+  button, input, select { font:inherit; color:inherit; }
+  button { border:0; background:none; padding:0; min-height:48px; text-align:left; cursor:pointer; touch-action:manipulation; }
+  button:disabled { opacity:.45; cursor:default; }
+  :focus-visible { outline:3px solid var(--ink); outline-offset:2px; }
+  small, .dim, .info { color:var(--dim); font-size:.9rem; }
+  .num { font:700 1em/1 var(--wide); font-variant-numeric:tabular-nums; }
+  svg.i { width:26px; height:26px; flex:none; fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; }
+  .go, .plain { min-height:60px; padding:0 18px; border-radius:8px; text-align:center; width:100%; }
+  .go { background:var(--green); color:var(--black); font-weight:700; font-size:1.15rem; }
+  .plain { background:var(--soft); font-weight:600; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; } .row > * { flex:1 1 120px; }
+  .icon { width:52px; height:52px; border-radius:8px; background:var(--bg); display:grid; place-items:center; flex:none; }
+
+  /* The map is one element behind every screen. */
+  #mapBox, #map { position:fixed; inset:0; } #map { background:var(--soft); color:#222; font:12px system-ui,sans-serif; }
+  #map .maplibregl-ctrl-top-left { top:calc(var(--ct) + 4px); left:var(--cl); }
+  .v { position:fixed; inset:0; display:none; flex-direction:column; pointer-events:none; } .v > * { pointer-events:auto; }
+  [data-view=home] #home, [data-view=find] #find, [data-view=routes] #choice, [data-view=ride] #ride, [data-view=sum] #sum, [data-view=trips] #tripsView, [data-view=bike] #bike { display:flex; }
+  .top { position:absolute; left:calc(var(--cl) + 12px); right:12px; top:12px; display:flex; justify-content:space-between; gap:10px; pointer-events:none; } .top > * { pointer-events:auto; }
+  .chip { background:var(--bg); border-radius:8px; padding:0 14px; display:flex; align-items:center; gap:10px; font-weight:600; min-height:52px; }
+  .dot { width:12px; height:12px; border-radius:50%; background:var(--red); flex:none; } .ready .dot { background:var(--ok); }
+  .sheet { margin-top:auto; background:var(--bg); padding:16px; display:grid; gap:12px; border-radius:14px 14px 0 0; }
+  #home .sheet { margin-bottom:72px; }
+  .search { display:flex; align-items:center; gap:12px; width:100%; min-height:64px; padding:0 16px; background:var(--soft); border-radius:8px; font-size:1.25rem; font-weight:600; }
+  #places { display:flex; gap:10px; overflow-x:auto; }
+  #places button { flex:1 0 30%; max-width:48%; background:var(--soft); border-radius:8px; padding:12px; display:grid; gap:4px; font-weight:600; align-content:start; }
+  #places span, #places small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } #places small { font-weight:400; }
+  #tabs { position:fixed; inset:auto 0 0; height:72px; display:none; grid-template-columns:repeat(3,1fr); background:var(--bg); border-top:1px solid var(--line); }
+  [data-view=home] #tabs, [data-view=trips] #tabs, [data-view=bike] #tabs { display:grid; }
+  #tabs button { display:grid; justify-items:center; align-content:center; gap:2px; font-size:.88rem; font-weight:600; color:var(--dim); }
+  #tabs button[aria-current] { color:var(--ink); box-shadow:inset 0 4px var(--green); }
+  #tabs .due { color:var(--bad); }
+
+  .page { background:var(--bg); flex:1; overflow:auto; padding:22px 16px 30px; display:grid; gap:20px; align-content:start; }
+  #tripsView .page, #bike .page { margin-bottom:72px; }
+  .page > section { display:grid; gap:12px; }
+  .list > * { display:flex; align-items:center; gap:14px; width:100%; padding:13px 0; border-bottom:1px solid var(--line); }
+  .list strong { display:block; font-weight:600; } .list small { display:block; }
+  .head { display:flex; gap:10px; padding:12px; background:var(--bg); }
+  .head input { flex:1; }
+  input[type=search], input[type=number], select { min-height:52px; width:100%; border:2px solid var(--ink); border-radius:8px; background:var(--bg); padding:0 12px; font-size:1.05rem; }
+  #search { flex:none; width:auto; min-height:52px; }
+  #routes { display:grid; gap:8px; max-height:42vh; overflow:auto; }
+  #routes button { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:9px 14px; border-radius:8px; background:var(--soft); min-height:64px; }
+  #routes strong { display:block; font-weight:700; line-height:1.2; } #routes .num { font-size:1.8rem; white-space:nowrap; }
+  #routes button[aria-pressed=true] { background:var(--green); color:var(--black); } #routes [aria-pressed=true] small { color:#1d3b0a; }
+
+  #mapKeys { position:fixed; right:12px; bottom:calc(var(--cb) + 12px); display:none; flex-flow:column-reverse wrap-reverse; gap:8px; max-height:calc(100% - var(--cb) - var(--ct) - 24px); pointer-events:none; }
+  [data-view=home] #mapKeys, [data-view=routes] #mapKeys, [data-view=ride] #mapKeys { display:flex; }
+  #mapKeys button { pointer-events:auto; } #mapKeys [aria-pressed=true] { background:var(--green); color:var(--black); }
+  [data-view=ride] #mapKeys .icon { width:62px; height:62px; }
+  [data-view=ride]:not(.tools) #mapKeys .extra, body:not([data-view=ride]) #mute { display:none; }
+  [data-view=ride] #locate:not(.away) { display:none; } #locate.away { background:var(--green); color:var(--black); }
+  #meter { position:fixed; left:calc(var(--cl) + 12px); bottom:calc(var(--cb) + 12px); display:none; justify-items:center; gap:8px; pointer-events:none; }
+  [data-view=home] #meter, [data-view=routes] #meter, [data-view=ride] #meter { display:grid; }
+  #limit { width:68px; height:68px; border-radius:50%; border:8px solid var(--red); background:#fff; color:#000; display:grid; place-items:center; font-size:1.9rem; }
+  #speed { background:var(--black); color:#fff; border-radius:10px; width:116px; padding:10px 0 8px; text-align:center; } #speed .num { font-size:4rem; display:block; } #speed.over { background:var(--red); }
+
+  #slab { background:var(--green); color:var(--black); display:grid; grid-template-columns:100px 1fr; gap:4px 14px; align-items:center; min-height:150px; padding:16px 16px 24px; clip-path:polygon(0 0,100% 0,100% calc(100% - 14px),0 100%); position:relative; z-index:2; }
+  [data-mode=night] #slab { background:#16330a; color:#93ec4a; }
+  #slab.plainText { grid-template-columns:1fr; } #slab.plainText #arrow, #slab.plainText #dist { display:none; }
+  #arrow svg { display:block; width:100%; } #dist { font-size:4.4rem; }
+  #sayText { font-size:1.4rem; font-weight:700; line-height:1.1; } .plainText #sayText { font-size:1.8rem; }
+  #street { font-size:1.15rem; font-weight:600; line-height:1.2; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+  #then { grid-column:1/-1; font-weight:600; }
+  #radar { background:var(--red); color:#fff; margin-top:-14px; padding:24px 16px 12px; display:flex; justify-content:space-between; align-items:center; font-weight:700; font-size:1.3rem; } #radar .num { font-size:2.1rem; }
+  #foot { margin-top:auto; background:var(--bg); display:grid; grid-template-columns:1fr 1fr 1fr auto; align-items:center; gap:10px; padding:12px 14px; min-height:100px; } #foot .num { display:block; font-size:2rem; white-space:nowrap; }
+  #stop { background:var(--soft); border-radius:8px; width:64px; height:64px; display:grid; place-items:center; } #stop svg { width:34px; height:34px; }
+  #ask { position:absolute; inset:auto 0 0; background:var(--bg); padding:22px 16px; display:grid; gap:12px; z-index:3; } #ask button { min-height:72px; font-size:1.25rem; }
+
+  .hero { background:var(--green); color:var(--black); padding:20px 16px 34px; clip-path:polygon(0 0,100% 0,100% calc(100% - 18px),0 100%); } .hero .num { font-size:7rem; } .hero span { font-size:1.5rem; font-weight:700; }
+  #sum { background:var(--bg); overflow:auto; } #sum > * { flex:none; } #sum .page { overflow:visible; }
+  .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:14px 12px; } .stats dt { color:var(--dim); font-size:.9rem; } .stats dd { font:700 1.8rem/1.1 var(--wide); font-variant-numeric:tabular-nums; }
+  #track { display:grid; gap:8px; } #track svg { width:100%; height:240px; background:var(--soft); border-radius:8px; }
+  .scale { height:10px; border-radius:5px; background:linear-gradient(90deg,#2f9e00,#f2b600,#d3210f); } .ends { display:flex; justify-content:space-between; }
+  .sw { margin-left:auto; width:58px; min-height:34px; height:34px; border-radius:17px; background:var(--line); position:relative; flex:none; }
+  .sw::before { content:''; position:absolute; inset:-8px; }
+  .sw::after { content:''; position:absolute; top:4px; left:4px; width:26px; height:26px; border-radius:50%; background:#fff; transition:left .15s; }
+  .sw[aria-checked=true] { background:var(--ok); } .sw[aria-checked=true]::after { left:28px; }
+  .seg { display:grid; grid-template-columns:repeat(3,1fr); background:var(--soft); border-radius:8px; } .seg button { text-align:center; font-weight:600; border-radius:8px; } .seg [aria-pressed=true] { background:var(--green); color:var(--black); }
+  .care input { width:92px; flex:none; margin-left:auto; } .care button { flex:none; background:var(--soft); border-radius:8px; padding:0 14px; font-weight:600; } .care .due { color:var(--bad); font-weight:700; }
+  label { display:grid; gap:4px; color:var(--dim); font-size:.9rem; } label.check { display:flex; align-items:center; gap:10px; min-height:44px; } input[type=checkbox] { width:22px; height:22px; accent-color:var(--ok); flex:none; }
+  #state { font-weight:700; } #state.ready { color:var(--ok); } #state.error { color:var(--bad); }
+  .page details > summary { cursor:pointer; min-height:48px; display:flex; align-items:center; font-weight:600; } .page details > section { display:grid; gap:12px; }
+  #turnIcon { width:84px; margin:auto; } #turnIcon svg { display:block; width:100%; }
   #hex { font:13px/1.5 ui-monospace,Consolas,monospace; overflow-wrap:anywhere; }
   #log { margin:0; height:260px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.5 ui-monospace,Consolas,monospace; color:var(--dim); }
+
+  @media (min-width:760px) and (min-height:501px) { .page > *, #sum .page { width:100%; max-width:640px; margin-inline:auto; } .v > .sheet { width:min(480px,100%); } [data-view=home] #tabs { right:auto; width:min(480px,100%); } }
+  @media (orientation:landscape) and (max-height:500px) {
+    .sheet { position:absolute; inset:0 auto 0 0; width:44%; overflow:auto; border-radius:0; align-content:start; margin:0; }
+    #home .sheet { bottom:60px; margin:0; } #tabs { height:60px; } [data-view=home] #tabs { right:auto; width:44%; }
+    #tripsView .page, #bike .page { margin-bottom:60px; } #routes { max-height:none; }
+    #slab { position:absolute; inset:0 auto 0 0; width:40%; grid-template-columns:1fr; align-content:center; padding-right:30px; clip-path:polygon(0 0,100% 0,calc(100% - 18px) 100%,0 100%); }
+    #arrow { width:84px; } #dist { font-size:3.8rem; } #radar { position:absolute; left:40%; right:0; top:0; margin:0; padding:10px 16px; }
+    #foot { margin-left:40%; min-height:0; padding:6px 12px; } #speed .num { font-size:3rem; } #limit { width:60px; height:60px; }
+  }
+  @media (prefers-reduced-motion:reduce) { * { transition:none !important; } }
 </style>
 </head>
-<body>
+<body data-view="home" data-mode="day">
+()=>''<div id="mapBox">
+  <div id="map" aria-label="Mapa. Toque para escolher o destino."></div>
+  <div id="meter"><div id="limit" class="num" aria-label="Limite de velocidade" hidden></div><div id="speed" hidden><span id="speedNow" class="num">–</span>km/h</div></div>
+  <div id="mapKeys">
+    <button id="mute" class="icon"></button>
+    <button id="locate" class="icon" aria-label="Centralizar na minha posição"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
+    <button id="zoomOut" class="icon extra" aria-label="Afastar"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+    <button id="zoomIn" class="icon extra" aria-label="Aproximar"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+    <button id="north" class="icon extra" aria-label="Norte sempre para cima" aria-pressed="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l5 9H7z" fill="currentColor"/><path d="M7 12h10l-5 9z"/></svg></button>
+    <button id="overview" class="icon extra" aria-label="Ver rota inteira" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h7a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h7"/></svg></button>
+  </div>
+</div>
+
 <main>
-  <header>
-    <h1>Navegação no painel Z900</h1>
-    <p>Feche o Rideology antes de conectar. Mexa no celular só com a moto parada.</p>
-  </header>
+<section class="v" id="home" aria-label="Início">
+  <div class="top">
+    <button class="chip" id="link"><i class="dot"></i><span id="linkText">Conectar moto</span></button>
+    <button class="icon" id="theme" aria-label="Trocar entre dia e noite"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16Z" fill="currentColor"/></svg></button>
+  </div>
+  <div class="sheet">
+    <button class="search" id="openFind"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>Para onde?</button>
+    <div id="places"></div>
+    <p class="info" role="status">Mexa no celular só com a moto parada.</p>
+  </div>
+</section>
 
-  <section id="conn" aria-label="Conexão">
-    <div id="state" role="status">Desconectado</div>
-    <button id="again" class="main" hidden>Reconectar moto</button>
-    <div class="row">
-      <button id="connect" class="main">Conectar moto</button>
-      <button id="simulate">Simular painel</button>
-      <button id="disconnect" disabled>Desconectar</button>
-    </div>
-    <label class="check"><input type="checkbox" id="all"> Mostrar todos os aparelhos Bluetooth (se a moto não aparecer)</label>
-  </section>
+<section class="v" id="find" aria-label="Busca">
+  <form class="head" id="searchForm">
+    <button type="button" class="icon back" aria-label="Voltar"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <input id="query" type="search" enterkeyhint="search" autocomplete="off" aria-label="Destino" placeholder="Rua ou lugar">
+    <button id="search" class="go">Buscar</button>
+  </form>
+  <div class="page" style="padding-top:6px"><div><h2 id="findTitle">Recentes</h2><p class="info" role="status"></p><div class="list" id="results"></div></div></div>
+</section>
 
-  <section aria-label="Navegação">
-    <div id="cue" hidden>
-      <div id="gauge">
-        <svg viewBox="0 0 330 240" fill="none" aria-hidden="true">
-          <path d="M92 8H238L322 120 238 232H92L8 120Z" stroke="#2f352f" stroke-width="10"/>
-          <path d="M100 24H230L302 120 230 216H100L28 120Z" stroke="#1f241f" stroke-width="3"/>
-          <path id="ring" d="M165 232H92L8 120 92 8H238L322 120 238 232Z" pathLength="100" stroke="#66d11f" stroke-width="10" stroke-dasharray="0 200"/>
-        </svg>
-        <div id="cueIcon"></div>
-        <div id="cueDist"></div>
-      </div>
-      <div id="cueText"></div>
-      <p id="cueStreet"></p>
-    </div>
-    <p id="navInfo" role="status">Busque ou toque no mapa para escolher o destino, com a moto parada.</p>
-    <form id="searchForm" class="row">
-      <input id="query" type="search" enterkeyhint="search" autocomplete="off" aria-label="Destino" placeholder="Endereço, lugar ou latitude, longitude">
-      <button id="search" class="main">Buscar</button>
-    </form>
-    <div id="results"></div>
-    <div id="mapBox">
-      <div id="map" aria-label="Mapa. Toque para escolher o destino."></div>
-      <div id="mapCue" hidden><div id="mapCueIcon"></div><div><strong id="mapCueDist"></strong><span id="mapCueText"></span></div></div>
-      <div id="mapKeys">
-        <button id="expand" aria-label="Mapa em tela cheia" aria-pressed="false"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
-        <button id="zoomIn" aria-label="Aproximar"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
-        <button id="zoomOut" aria-label="Afastar"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/></svg></button>
-        <button id="north" aria-label="Norte sempre para cima" aria-pressed="false"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l5 9H7z" fill="currentColor"/><path d="M7 12h10l-5 9z"/></svg></button>
-        <button id="theme"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor"/></svg><span id="themeName">AUTO</span></button>
-        <button id="overview" aria-label="Ver rota inteira" hidden><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h7a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h7"/></svg></button>
-      </div>
-      <div id="radar" role="status" hidden><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v12H3Z"/><circle cx="12" cy="13" r="3.6"/></svg><span id="radarText"></span></div>
-      <div id="limit" aria-label="Limite de velocidade" hidden></div>
-      <div id="speed" hidden><strong id="speedNow">–</strong><span>km/h</span></div>
-      <button id="locate" aria-label="Centralizar na minha posição"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
-    </div>
-    <div id="routes"></div>
-    <div id="ready" class="row" hidden>
-      <button id="start" class="main">Iniciar</button>
-      <button id="rehearse">Simular trajeto</button>
-      <button id="cancel">Trocar destino</button>
-    </div>
-    <button id="stop" hidden>Encerrar navegação</button>
-    <p class="small">Só Brasil. Sem trânsito nem bloqueios. Radares e limites podem faltar ou estar errados: vale a placa. Obedeça à sinalização. Sua posição e o destino vão para os serviços do OpenStreetMap (Nominatim, OSRM e Valhalla); a área vista no mapa, para o OpenFreeMap. Dados © <a href="https://www.openstreetmap.org/copyright">colaboradores do OpenStreetMap</a>.</p>
-  </section>
+<section class="v" id="choice" aria-label="Escolher rota">
+  <div class="top">
+    <button class="icon" id="cancel" aria-label="Trocar destino"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <button class="chip" id="keepPlace"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 4 2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8Z"/></svg><span id="keepText">Salvar lugar</span></button>
+  </div>
+  <div class="sheet"><h2 id="destName"></h2><div id="routes"></div><p class="info" role="status"></p>
+    <div class="row"><button id="rehearse" class="plain">Simular</button><button id="start" class="go">Iniciar</button></div></div>
+</section>
 
-  <section id="trip" aria-label="Viagem">
-    <h2>Viagem</h2>
-    <dl id="tripStats" class="stats" hidden></dl>
-    <p id="tripInfo" role="status">Grava velocidade máxima, média e distância pelo GPS. Começa sozinha ao iniciar uma navegação.</p>
-    <button id="tripButton">Gravar viagem sem destino</button>
-    <details id="history" hidden>
-      <summary>Histórico</summary>
-      <div id="trips"></div>
-      <button id="wipe">Apagar histórico</button>
-    </details>
-  </section>
+<section class="v" id="ride" aria-label="Pilotando">
+  <div id="slab" role="status"><div id="arrow"></div><div><div id="dist" class="num"></div><div id="sayText"></div><div id="street"></div></div><div id="then"></div></div>
+  <div id="radar" role="status" hidden><span id="radarText"></span><span id="radarDist" class="num"></span></div>
+  <div id="foot"><div><span class="num" id="eta">–</span><small>chegada</small></div><div><span class="num" id="mins">–</span><small>faltam</small></div><div><span class="num" id="left">–</span><small>km</small></div>
+    <button id="stop" aria-label="Encerrar navegação"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <div id="ask" hidden><h2>Encerrar a navegação?</h2><button class="go" id="stopNo">Continuar</button><button class="plain" id="stopYes">Encerrar</button></div>
+</section>
 
-  <details>
-  <summary>Teste manual de ícones</summary>
-  <section aria-label="Comando de navegação">
-    <label>Ícone <select id="turn"></select></label>
-    <div id="turnIcon"></div>
-    <div class="row">
-      <button id="prev">Ícone anterior</button>
-      <button id="next">Próximo ícone</button>
-    </div>
-    <div class="row">
-      <label>Distância <input id="distance" type="number" min="0" max="16777215" step="10" value="300" inputmode="numeric"></label>
-      <label>Unidade
-        <select id="unit">
-          <option value="1">metros</option><option value="0">km</option><option value="2">milhas</option>
-          <option value="3">pés</option><option value="4">jardas</option>
-        </select>
-      </label>
-    </div>
-    <button id="send" class="main" disabled>Enviar ao painel</button>
-    <div class="row">
-      <button id="demo" disabled>Contagem 500 a 0 m</button>
-      <button id="clear" disabled>Limpar painel</button>
-    </div>
-    <div id="hex" aria-label="Bytes do comando"></div>
-  </section>
+<section class="v" id="sum" aria-label="Resumo da viagem">
+  <div class="hero"><h2>Velocidade máxima</h2><div><span class="num" id="topSpeed"></span> <span>km/h</span></div></div>
+  <div class="page"><h2 id="sumName"></h2><dl class="stats" id="sumStats"></dl><div id="track"></div><p class="dim" id="sumNote"></p><button class="go" id="sumDone">Concluir</button></div>
+</section>
 
-  </details>
+<section class="v" id="tripsView" aria-label="Viagens">
+  <div class="page"><h1>Viagens</h1>
+    <section><dl id="tripStats" class="stats" hidden></dl><p id="tripInfo" role="status">Grava velocidade máxima, média e distância pelo GPS. Começa sozinha ao iniciar uma navegação.</p>
+      <button id="tripButton" class="plain">Gravar viagem sem destino</button></section>
+    <section id="history" hidden><h2>Este mês</h2><dl class="stats" id="month"></dl><div class="list" id="trips"></div><p class="dim">As viagens ficam só neste aparelho.</p><button id="wipe" class="plain">Apagar histórico</button></section>
+  </div>
+</section>
 
-  <details>
-  <summary>Registro</summary>
-  <section aria-label="Registro">
-    <pre id="log" tabindex="0"></pre>
-    <button id="copy">Copiar registro</button>
-  </section>
-  </details>
+<section class="v" id="bike" aria-label="Moto e ajustes">
+  <div class="page"><h1>Moto e ajustes</h1>
+    <section aria-label="Conexão"><div id="state" role="status">Desconectado</div>
+      <p class="dim">Feche o Rideology antes de conectar.</p>
+      <button id="again" class="go" hidden>Reconectar moto</button>
+      <button id="connect" class="go">Conectar moto</button>
+      <div class="row"><button id="simulate" class="plain">Simular painel</button><button id="disconnect" class="plain" disabled>Desconectar</button></div>
+      <label class="check"><input type="checkbox" id="all"> Mostrar todos os aparelhos Bluetooth (se a moto não aparecer)</label></section>
+    <section><h2>Avisos</h2><div class="list" id="sets"></div><button id="tryVoice" class="plain">Ouvir a voz</button><p class="dim" id="voiceNote" role="status"></p></section>
+    <section><h2>Cores do mapa</h2><div class="seg" id="modes"></div></section>
+    <section><h2>Lembretes por km</h2><div class="list care" id="care"></div><p class="dim">Conta os km das viagens gravadas aqui, não o hodômetro. Ajuste ao manual da sua moto.</p></section>
+    <details><summary>Teste manual de ícones</summary>
+      <section aria-label="Comando de navegação">
+        <label>Ícone <select id="turn"></select></label>
+        <div id="turnIcon"></div>
+        <div class="row"><button id="prev" class="plain">Ícone anterior</button><button id="next" class="plain">Próximo ícone</button></div>
+        <div class="row"><label>Distância <input id="distance" type="number" min="0" max="16777215" step="10" value="300" inputmode="numeric"></label>
+          <label>Unidade <select id="unit"><option value="1">metros</option><option value="0">km</option><option value="2">milhas</option><option value="3">pés</option><option value="4">jardas</option></select></label></div>
+        <button id="send" class="go" disabled>Enviar ao painel</button>
+        <div class="row"><button id="demo" class="plain" disabled>Contagem 500 a 0 m</button><button id="clear" class="plain" disabled>Limpar painel</button></div>
+        <div id="hex" aria-label="Bytes do comando"></div>
+      </section></details>
+    <details><summary>Registro</summary><section aria-label="Registro"><pre id="log" tabindex="0"></pre><button id="copy" class="plain">Copiar registro</button></section></details>
+    <p class="dim">Só Brasil. Sem trânsito nem bloqueios. Radares e limites podem faltar ou estar errados: vale a placa. Obedeça à sinalização. Sua posição e o destino vão para os serviços do OpenStreetMap (Nominatim, OSRM e Valhalla); a área vista no mapa, para o OpenFreeMap. Dados © <a href="https://www.openstreetmap.org/copyright">colaboradores do OpenStreetMap</a>.</p>
+  </div>
+</section>
 </main>
+<nav id="tabs" aria-label="Telas">
+  <button data-view="home"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6l5-2 6 2 5-2v14l-5 2-6-2-5 2ZM9 4v14M15 6v14"/></svg>Mapa</button>
+  <button data-view="trips"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/></svg>Viagens</button>
+  <button data-view="bike"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="16" r="3.5"/><circle cx="18.5" cy="16" r="3.5"/><path d="M5.5 16l4-6h5l4 6M9.5 10l3 6h-3M14.5 10l-1-3h3"/></svg>Moto</button>
+</nav>
 
 <script>
 'use strict';
@@ -328,6 +333,7 @@ function log(text) {
 function setState(text, kind = '') {
   $('state').textContent = text;
   $('state').className = kind;
+  if (!nav && !plan && text !== 'Desconectado') info(kind === 'ready' ? 'Moto conectada.' : text);
   refreshButtons();
 }
 function refreshButtons() {
@@ -336,6 +342,7 @@ function refreshButtons() {
   $('disconnect').disabled = idle;
   for (const id of ['send', 'demo', 'clear']) $(id).disabled = !ready || !!nav;
   for (const id of ['prev', 'next']) $(id).disabled = !!nav;
+  drawLink();
 }
 
 // ---- link: one object per connection; `link !== me` marks an old one as stale ----
@@ -760,9 +767,13 @@ function showRoad(me) {
   const limit = camera && camera.at - at < 150 && camera.limit || (span ? span.limit : 0);
   $('limit').hidden = !limit;
   $('limit').textContent = limit || '';
-  $('speed').classList.toggle('over', !!limit && kmh(me.speed) > limit);
-  $('radar').hidden = !camera;
-  if (camera) $('radarText').textContent = `Radar${camera.limit ? ` ${camera.limit}` : ''} · ${showMetres(roundMetres(Math.max(0, camera.at - at)))}`;
+  $('speed').classList.toggle('over', sets.over && !!limit && kmh(me.speed) > limit);
+  $('radar').hidden = !camera || !sets.radar;
+  if (camera) {
+    $('radarText').textContent = camera.limit ? `Radar de ${camera.limit}` : 'Radar';
+    $('radarDist').textContent = showMetres(roundMetres(Math.max(0, camera.at - at)));
+    if (sets.radar && !camera.said) { camera.said = true; speak($('radarText').textContent); }
+  }
 }
 function hideRoad() {
   $('limit').hidden = $('radar').hidden = true;
@@ -790,6 +801,7 @@ const position = () => new Promise((ok, fail) => navigator.geolocation.getCurren
   { enableHighAccuracy: true, timeout: 20000, maximumAge: 5000 }));
 
 // ---- map: optional; everything else works without it ----
+const MAP_POINT = 'Ponto no mapa';
 let map = null, mapReady = false, following = true, northUp = false, userZoom = null, marker = null, pin = null;
 const lonLat = p => [p.lon, p.lat];
 
@@ -901,10 +913,15 @@ function wantedTheme() {
   return h >= 6 && h < 18 ? 'day' : 'night';
 }
 function applyTheme() {
-  const names = { auto: 'automático', day: 'dia', night: 'noite' };
-  $('theme').setAttribute('aria-label', `Cores do mapa: ${names[themeMode]}`);
-  $('themeName').textContent = { auto: 'AUTO', day: 'DIA', night: 'NOITE' }[themeMode];
   const next = wantedTheme();
+  document.body.dataset.mode = next;
+  document.querySelector('meta[name=theme-color]').content = next === 'day' ? '#ffffff' : '#10150e';
+  $('modes').replaceChildren(...[['auto', 'Automático'], ['day', 'Dia'], ['night', 'Noite']].map(([key, name]) => {
+    const b = text('button', name);
+    b.setAttribute('aria-pressed', String(key === themeMode));
+    b.onclick = () => setTheme(key);
+    return b;
+  }));
   if (!mapReady || next === theme) return;
   theme = next;
   // Repaint in place, so the route and the camera are untouched.
@@ -925,7 +942,8 @@ function initMap() {
   try {
     theme = wantedTheme();
     map = new maplibregl.Map({ container: 'map', style: mapStyle(theme), maxPitch: 60,
-      center: [-53, -15], zoom: 2.6, minZoom: 2.5, renderWorldCopies: false, maxBounds: [[-84, -42], [-24, 14]], attributionControl: { compact: true } });
+      center: [-53, -15], zoom: 2.6, minZoom: 2.5, renderWorldCopies: false, maxBounds: [[-84, -42], [-24, 14]], attributionControl: false });
+    map.addControl(new maplibregl.AttributionControl({ compact: true }), 'top-left');
   } catch (e) { $('mapBox').hidden = true; map = null; log(`mapa indisponível: ${e.message}`); return; }
   map.on('styleimagemissing', e => { if (e.id === 'arrow' && !map.hasImage('arrow')) map.addImage('arrow', arrowImage(), { sdf: true, pixelRatio: 2 }); });
   map.on('load', () => {
@@ -949,15 +967,14 @@ function initMap() {
   // Keep a pinch zoom while following; programmatic moves carry no originalEvent.
   map.on('zoomend', e => { if (nav && e.originalEvent) userZoom = map.getZoom(); });
   map.on('click', e => {
-    if (nav) return;
+    if (nav) { document.body.classList.toggle('tools'); return; } // a tap shows or hides the map buttons
     if (plan) {
       const { x, y } = e.point;
       const hit = mapReady && map.queryRenderedFeatures([[x - 14, y - 14], [x + 14, y + 14]], { layers: ['others'] })[0];
       if (hit) pickRoute(hit.properties.index);
       return;
     }
-    $('results').replaceChildren();
-    choose({ lat: e.lngLat.lat, lon: e.lngLat.lng, name: 'Ponto no mapa' });
+    choose({ lat: e.lngLat.lat, lon: e.lngLat.lng, name: MAP_POINT });
   });
 }
 
@@ -981,8 +998,12 @@ function drawRoutes() {
 function syncMapKeys() {
   $('locate').classList.toggle('away', !!nav && !following);
   $('overview').hidden = !nav && !plan;
-  $('mapCue').hidden = !nav;
   $('north').setAttribute('aria-pressed', String(northUp));
+}
+
+function visible(margin) {
+  const c = covers();
+  return { top: c.top + margin, bottom: c.bottom + margin, left: c.left + margin, right: 70 + margin / 2 };
 }
 
 function showAllRoutes() {
@@ -991,7 +1012,7 @@ function showAllRoutes() {
   map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
   const box = new maplibregl.LngLatBounds();
   for (const line of lines) for (const p of line) box.extend(lonLat(p));
-  map.fitBounds(box, { padding: { top: document.body.classList.contains('bigmap') && nav ? 120 : 45, bottom: 45, left: 45, right: 75 }, bearing: 0, pitch: 0, duration: 600 });
+  map.fitBounds(box, { padding: visible(40), bearing: 0, pitch: 0, duration: 600 });
 }
 
 function showMe(at, heading) {
@@ -1060,17 +1081,19 @@ function animate(me) {
 function moveCamera(place, head, speed, dt) {
   if (!cam) {
     const c = map.getCenter();
-    cam = { lat: c.lat - place.lat, lon: c.lng - place.lon, bearing: map.getBearing(), pitch: map.getPitch(), zoom: map.getZoom(), top: map.getPadding().top || 0 };
+    cam = { lat: c.lat - place.lat, lon: c.lng - place.lon, bearing: map.getBearing(), pitch: map.getPitch(), zoom: map.getZoom(), pad: { ...map.getPadding() } };
   }
+  // Keep the rider in the lower part of what the panels leave visible.
+  const c = covers(), pad = { top: c.bottom + innerHeight * 0.32, bottom: c.bottom, left: c.left, right: 0 };
   const k = ease(dt, 0.35);
   cam.lat -= cam.lat * k;
   cam.lon -= cam.lon * k;
   cam.bearing = turnTo(cam.bearing, northUp ? 0 : head, k);
   cam.pitch += ((northUp ? 0 : 50) - cam.pitch) * k;
   cam.zoom += ((userZoom ?? (speed > 20 ? 15.5 : 16.7)) - cam.zoom) * k;
-  cam.top += (120 - cam.top) * k;
+  for (const side in pad) cam.pad[side] = (cam.pad[side] || 0) + (pad[side] - (cam.pad[side] || 0)) * k;
   map.jumpTo({ center: [place.lon + cam.lon, place.lat + cam.lat], bearing: cam.bearing, pitch: cam.pitch, zoom: cam.zoom,
-    padding: { top: cam.top, bottom: 0, left: 0, right: 0 } });
+    padding: { ...cam.pad } });
 }
 
 // White arrow painted over the next turn, following the road's shape.
@@ -1104,9 +1127,9 @@ async function locateMe() {
   try {
     const me = await position();
     showMe(me, me.heading);
-    if (map && !nav && !plan) map.easeTo({ center: lonLat(me), zoom: 15, bearing: 0, pitch: 0, duration: 600, padding: { top: 0, bottom: 0, left: 0, right: 0 } });
+    if (map && !nav && !plan) map.easeTo({ center: lonLat(me), zoom: 15, bearing: 0, pitch: 0, duration: 600, padding: { ...covers(), right: 0 } });
     return me;
-  } catch (e) { $('navInfo').textContent = gpsError(e); return null; }
+  } catch (e) { info(gpsError(e)); return null; }
 }
 
 function pickRoute(index) {
@@ -1115,10 +1138,15 @@ function pickRoute(index) {
   drawRoutes();
 }
 
+const clockIn = s => new Date(Date.now() + s * 1000).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 function listRoutes() {
+  $('destName').textContent = destTitle(plan.dest);
+  drawKeep();
   $('routes').replaceChildren(...plan.routes.map((r, i) => {
     const b = document.createElement('button');
-    b.textContent = `${showTime(r.duration)} · ${showMetres(roundMetres(r.total))}${r.via ? ` · ${r.via}` : ''}`;
+    const label = document.createElement('span'), others = plan.routes.map(x => x.duration);
+    label.append(text('strong', r.via || (i ? 'Alternativa' : 'Rota')), text('small', `${r.duration === Math.min(...others) && others.length > 1 ? 'Mais rápida, ' : ''}${showMetres(roundMetres(r.total))}, chega ${clockIn(r.duration)}`));
+    b.append(label, text('span', showTime(r.duration), 'num'));
     b.onclick = () => pickRoute(i);
     return b;
   }));
@@ -1129,31 +1157,30 @@ function listRoutes() {
 let plan = null; // chosen destination and its route, before starting
 let nav = null;  // running trip; `nav !== me` marks an old one as stale
 
-function navUi(info) {
-  $('searchForm').hidden = $('results').hidden = !!plan || !!nav;
-  $('routes').hidden = $('ready').hidden = !plan || !!nav;
-  $('stop').hidden = !nav;
-  $('cue').hidden = !nav;
-  document.body.classList.toggle('navigating', !!nav);
+function navUi(message) {
+  if (nav) setView('ride');
+  else if (plan) setView('routes');
+  else if (view === 'ride' || view === 'routes') setView('home');
   syncMapKeys();
   drawSpeed();
   drawRoutes();
-  if (info) $('navInfo').textContent = info;
+  if (message) info(message);
   refreshButtons();
 }
 
-// The ring fills like the tachometer over the last 500 m before a turn.
-function showCue(dist, text, street = '', icon = null, m = Infinity) {
-  $('gauge').hidden = icon === null;
-  $('mapCueIcon').innerHTML = icon === null ? '' : turnSvg(icon);
-  $('mapCueIcon').hidden = icon === null;
-  $('mapCueDist').textContent = dist;
-  $('mapCueText').textContent = street || text;
-  if (icon !== null) $('cueIcon').innerHTML = turnSvg(icon);
-  $('ring').setAttribute('stroke-dasharray', `${Math.max(0, 100 - m / 5)} 200`);
-  $('cueDist').textContent = dist;
-  $('cueText').textContent = text;
-  $('cueStreet').textContent = street;
+let thenNext = '', thenNote = '';
+function drawThen() {
+  $('then').textContent = nav && bike && !(link && link.ready) ? 'Moto desconectada, tentando de novo…' : thenNote || thenNext;
+}
+function showCue(dist, words, street = '', icon = null, next = '') {
+  const key = String(icon);
+  $('slab').classList.toggle('plainText', icon === null);
+  if ($('arrow').dataset.icon !== key) { $('arrow').dataset.icon = key; $('arrow').innerHTML = icon === null ? '' : turnSvg(icon); }
+  // Unchanged text is left alone so screen readers do not repeat it.
+  for (const [id, value] of [['dist', dist], ['sayText', words], ['street', street]]) if ($(id).textContent !== value) $(id).textContent = value;
+  thenNext = next;
+  thenNote = '';
+  drawThen();
 }
 
 // Sends only what changed; the link's own 5 s tick repeats the last frame.
@@ -1174,14 +1201,15 @@ function startNav(simulated) {
   userZoom = null;
   demoRun++;
   navUi('Aguardando GPS…');
-  $('cue').scrollIntoView({ block: 'start', behavior: 'smooth' });
+  for (const id of ['eta', 'mins', 'left']) $(id).textContent = '–';
   showCue('', 'Aguardando GPS…');
   log(`navegação iniciada${simulated ? ' (simulação)' : ''}: ${showMetres(roundMetres(me.route.total))}`);
   keepAwake();
   cam = null;
   prepareRoute(me);
   animate(me);
-  if (!simulated && !trip) startTrip(true);
+  speak(simulated ? 'Simulação iniciada' : 'Navegação iniciada', true); // inside the tap, which is what unlocks speech on iPhones
+  if (!simulated && !trip) startTrip(true, null, destTitle(me.dest));
   if (simulated) {
     let at = 0;
     const move = () => {
@@ -1206,7 +1234,7 @@ function startNav(simulated) {
   }, 2000);
 }
 
-function stopNav(info, lastFrame = clearFrame()) {
+function stopNav(message, lastFrame = clearFrame()) {
   const me = nav;
   if (!me) return;
   nav = null;
@@ -1215,16 +1243,17 @@ function stopNav(info, lastFrame = clearFrame()) {
   if (me.watch !== null) navigator.geolocation.clearWatch(me.watch);
   if (link) link.navKey = null;
   sendNav(lastFrame);
-  log(info.toLowerCase());
-  navUi(info);
-  expandMap(false);
+  log(message.toLowerCase());
+  hush();
+  navUi(message);
   if (trip && trip.auto) endTrip();
 }
 
 function onFix(me, fix) {
   if (nav !== me) return;
   if (fix.accuracy > MAX_ACCURACY_M) {
-    $('navInfo').textContent = 'GPS impreciso. Ative Localização Precisa para o navegador.';
+    thenNote = 'GPS impreciso. Ative Localização Precisa.';
+    drawThen();
     return;
   }
   const now = Date.now(), route = me.route;
@@ -1261,6 +1290,7 @@ function render(me) {
   if (me.joined && left < ARRIVE_M) {
     const keep = link;
     stopNav('Você chegou ao destino.', turnByTurn(FLAG.NAVIGATING, 43, 1, 0));
+    speak('Você chegou ao destino');
     setTimeout(() => { if (keep && link === keep && !nav) sendNav(clearFrame()); }, 8000);
     return;
   }
@@ -1269,8 +1299,14 @@ function render(me) {
   navSend(me, turnByTurn(FLAG.NAVIGATING, cue.icon, 1, dist));
   const name = cue.text || TURNS[cue.icon];
   drawTurn(me, cue);
-  showCue(showMetres(dist), dist >= 500 ? `Siga a via, depois: ${name.toLowerCase()}` : name, cue.street, cue.icon, dist);
-  $('navInfo').textContent = `Faltam ${showMetres(roundMetres(left))}, cerca de ${showTime(duration * left / total)} sem trânsito.`;
+  const after = cues[cues.indexOf(cue) + 1];
+  showCue(showMetres(dist), dist >= 500 && cue.icon !== 43 ? `Siga a via, depois: ${name.toLowerCase()}` : phrase(cue), cue.icon === 43 ? destTitle(me.dest) : cue.street, cue.icon,
+    after ? `Depois, ${(after.text || TURNS[after.icon]).toLowerCase()}` : '');
+  announce(me, cue, cue.at - me.progress);
+  const seconds = duration * left / total, minutes = Math.max(1, Math.round(seconds / 60));
+  $('eta').textContent = clockIn(seconds);
+  $('mins').textContent = minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, '0')}`;
+  $('left').textContent = oneKm(left);
 }
 
 async function reroute(me, fix) {
@@ -1279,6 +1315,7 @@ async function reroute(me, fix) {
     log('fora da rota');
     navSend(me, clearFrame()); // no arrow is safer than one for a road the rider is not on
     showCue('', 'Fora da rota, recalculando…');
+    speak('Recalculando a rota', true);
   }
   if (me.routing || Date.now() < me.nextTry) return;
   me.routing = true;
@@ -1302,7 +1339,7 @@ async function reroute(me, fix) {
   }
 }
 
-// ---- trip recorder: GPS only, kept on this device, never stores coordinates ----
+// ---- trip recorder: GPS only, kept on this device, coordinates only if the rider asks for the path ----
 const MAX_PLAUSIBLE_MS = 90, SPEED_ACCURACY_M = 30, GAP_S = 10, MIN_TRIP_M = 50, RESUME_MS = 10 * 60000;
 let trip = null;
 
@@ -1310,9 +1347,9 @@ const load = (key, fallback) => { try { return JSON.parse(localStorage.getItem(k
 const save = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch (e) { return false; } };
 const kmh = ms => Math.round(ms * 3.6);
 
-const newTrip = (auto, start = Date.now()) => ({ auto, start, end: start, metres: 0, moving: 0, max: 0, missed: 0,
+const newTrip = (auto, start = Date.now()) => ({ auto, name: '', path: sets.track ? [] : null, start, end: start, metres: 0, moving: 0, max: 0, missed: 0,
   now: 0, last: null, savedAt: 0, watch: null });
-const tripData = ({ auto, start, end, metres, moving, max, missed }) => ({ auto, start, end, metres, moving, max, missed });
+const tripData = ({ auto, start, end, metres, moving, max, missed, name, path }) => ({ auto, start, end, metres, moving, max, missed, name, path });
 
 function addFix(t, c, time) {
   if (!(c.accuracy <= SPEED_ACCURACY_M)) return;
@@ -1327,6 +1364,9 @@ function addFix(t, c, time) {
   const dt = (time - last.time) / 1000, d = metres(last, fix);
   if (d / dt > MAX_PLAUSIBLE_MS) return; // position jump
   const moving = fix.speed === null ? d > 2 * dt : fix.speed > 1;
+  if (t.path && moving && t.path.length < 5000 && (!t.path.length || metres({ lat: t.path[t.path.length - 1][0], lon: t.path[t.path.length - 1][1] }, fix) > 20)) {
+    t.path.push([+fix.lat.toFixed(5), +fix.lon.toFixed(5), kmh(fix.speed ?? d / dt)]);
+  }
   if (dt > GAP_S) {
     // The straight line is a lower bound for what was ridden while the GPS was silent.
     if (d > 100) { t.metres += d; t.missed += dt; }
@@ -1339,9 +1379,9 @@ function addFix(t, c, time) {
 
 function statCells(t, live) {
   const average = t.moving > 0 ? t.metres / (t.moving + t.missed) : 0;
-  const cells = [['Máxima', `${kmh(t.max)} km/h`], ['Média andando', `${kmh(average)} km/h`],
+  const cells = [['Máxima', `${kmh(t.max)} km/h`], ['Média', `${kmh(average)} km/h`],
     ['Distância', `${(t.metres / 1000).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km`],
-    ['Tempo andando', showTime(t.moving + t.missed)]];
+    ['Andando', showTime(t.moving + t.missed)]];
   if (live) cells.unshift(['Agora', `${kmh(t.now)} km/h`]);
   else cells.push(['Tempo total', showTime((t.end - t.start) / 1000)]);
   return cells.flatMap(([name, value]) => {
@@ -1359,8 +1399,9 @@ function showTrip(t, live, info) {
   $('tripButton').textContent = live ? 'Encerrar viagem' : 'Gravar viagem sem destino';
 }
 
-function startTrip(auto, resume = null) {
-  const me = trip = Object.assign(newTrip(auto), resume);
+function startTrip(auto, resume = null, name = '') {
+  const me = trip = Object.assign(newTrip(auto), { name }, resume);
+  drawSpeed();
   if (resume) me.missed += Math.max(0, (Date.now() - me.end) / 1000);
   showTrip(me, true, 'Gravando. Deixe a página aberta e a tela ligada.');
   log(resume ? 'viagem retomada' : 'viagem iniciada');
@@ -1379,29 +1420,33 @@ function endTrip() {
   const me = trip;
   if (!me) return;
   trip = null;
+  drawSpeed();
   navigator.geolocation.clearWatch(me.watch);
   me.end = Math.max(me.end, Date.now());
   try { localStorage.removeItem('trip-now'); } catch (e) { /* private mode */ }
   log('viagem encerrada');
   if (me.metres < MIN_TRIP_M) { showTrip(me, false, 'Viagem curta demais, não foi salva.'); return; }
   const trips = load('trips', []), record = Math.max(0, ...trips.map(t => t.max));
-  const saved = save('trips', [tripData(me), ...trips].slice(0, 100));
+  const saved = saveTrips([tripData(me), ...trips]);
   const best = trips.length && kmh(me.max) > kmh(record) ? ' Nova máxima do histórico.' : '';
-  showTrip(me, false, (saved ? 'Viagem salva neste aparelho.' : 'Não foi possível salvar neste navegador.') + best + missedNote(me));
+  const note = (saved ? 'Viagem salva neste aparelho.' : 'Não foi possível salvar neste navegador.') + best;
+  showTrip(me, false, note + missedNote(me));
   showHistory();
+  addCare(me.metres / 1000);
+  const due = careDue();
+  showSummary(me, note + (due.length ? ` Está na hora: ${due.join(', ').toLowerCase()}.` : ''));
 }
 
 function showHistory() {
   const trips = load('trips', []);
   $('history').hidden = !trips.length;
-  $('trips').replaceChildren(...trips.map(t => {
-    const box = document.createElement('div'), when = document.createElement('p'), dl = document.createElement('dl');
-    when.textContent = new Date(t.start).toLocaleString('pt-BR', { dateStyle: 'medium', timeStyle: 'short' }) + (t.missed > 0 ? ' · incompleta' : '');
-    dl.className = 'stats';
-    dl.append(...statCells(t, false));
-    box.append(when, dl);
-    return box;
+  const now = new Date(), month = trips.filter(t => { const d = new Date(t.start); return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear(); });
+  $('month').replaceChildren(...[['Distância', `${oneKm(month.reduce((n, t) => n + t.metres, 0))} km`], ['Viagens', month.length], ['Máxima', `${kmh(Math.max(0, ...month.map(t => t.max)))} km/h`]].map(([name, value]) => {
+    const div = document.createElement('div');
+    div.append(text('dt', name), text('dd', value));
+    return div;
   }));
+  $('trips').replaceChildren(...trips.map(t => placeButton(t.name || dayOf(t), `${t.name ? `${dayOf(t)}, ` : ''}${oneKm(t.metres)} km, máxima ${kmh(t.max)} km/h${t.missed > 0 ? ', incompleta' : ''}`, 'clock', () => showSummary(t))));
 }
 
 // A reload in the middle of a ride carries on; an older leftover is filed as finished.
@@ -1410,9 +1455,260 @@ function recoverTrip() {
   if (left && Date.now() - left.end < RESUME_MS) startTrip(false, left);
   else if (left) {
     try { localStorage.removeItem('trip-now'); } catch (e) { /* private mode */ }
-    if (left.metres >= MIN_TRIP_M) save('trips', [left, ...load('trips', [])].slice(0, 100));
+    if (left.metres >= MIN_TRIP_M) { saveTrips([left, ...load('trips', [])]); addCare(left.metres / 1000); }
   }
   showHistory();
+}
+
+// ---- screens: the map stays put, the screens change over it ----
+let view = 'home', slot = null; // slot is 'home' or 'work' while the search is choosing that address
+const info = text => document.querySelectorAll('.info').forEach(e => { e.textContent = text; });
+function setView(next) {
+  view = next;
+  document.body.dataset.view = next;
+  document.body.classList.remove('tools');
+  $('ask').hidden = true;
+  for (const b of $('tabs').children) b.toggleAttribute('aria-current', b.dataset.view === next);
+  layout();
+}
+// Which part of the map the panels hide, so the route and the rider stay in the visible part.
+function covers() {
+  const out = { top: 0, bottom: 0, left: 0, right: 0 }, w = innerWidth, h = innerHeight;
+  const panel = view === 'home' ? $('home').querySelector('.sheet') : view === 'routes' ? $('choice').querySelector('.sheet') : null;
+  if (panel) {
+    const r = panel.getBoundingClientRect();
+    if (r.top < 5 && r.width < w * 0.7) out.left = r.right; else out.bottom = h - r.top;
+    out.top = 72;
+  } else if (view === 'ride') {
+    const slab = $('slab').getBoundingClientRect(), foot = $('foot').getBoundingClientRect();
+    out.bottom = h - foot.top;
+    if (slab.width < w * 0.7) out.left = slab.right; else out.top = slab.bottom;
+    if (!$('radar').hidden) out.top = $('radar').getBoundingClientRect().bottom;
+  }
+  return out;
+}
+function layout() {
+  const c = covers(), style = document.body.style;
+  style.setProperty('--ct', `${c.top}px`);
+  style.setProperty('--cb', `${c.bottom}px`);
+  style.setProperty('--cl', `${c.left}px`);
+}
+const watchSize = new ResizeObserver(layout);
+for (const e of [...document.querySelectorAll('.sheet'), $('slab'), $('radar'), $('foot'), document.body]) watchSize.observe(e);
+
+const text = (tag, value, cls) => Object.assign(document.createElement(tag), { textContent: value, className: cls || '' });
+const icon = body => { const t = document.createElement('template'); t.innerHTML = `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`; return t.content.firstChild; };
+const ICON = { home: '<path d="M4 11l8-7 8 7v9H4Z"/>', work: '<path d="M4 8h16v11H4ZM9 8V5h6v3"/>', star: '<path d="m12 4 2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8Z"/>',
+  clock: '<circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/>', pin: '<path d="M12 21c-4-5-6-8-6-11a6 6 0 0 1 12 0c0 3-2 6-6 11Z"/><circle cx="12" cy="10" r="2"/>',
+  sound: '<path d="M4 9v6h4l5 4V5L8 9ZM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/>', mute: '<path d="M4 9v6h4l5 4V5L8 9ZM17 9.5l5 5M22 9.5l-5 5"/>' };
+
+function drawLink() {
+  const ready = !!link && link.ready;
+  $('link').classList.toggle('ready', ready);
+  $('linkText').textContent = ready ? link.simulated ? 'Painel simulado' : 'Moto conectada' : link ? 'Conectando…' : 'Conectar moto';
+  drawThen();
+}
+$('link').onclick = () => { if (link) setView('bike'); else (known ? $('again') : $('connect')).click(); };
+for (const b of $('tabs').children) b.onclick = () => setView(b.dataset.view);
+
+// ---- places: kept only on this device ----
+const titleOf = name => {
+  const parts = name.split(',').map(p => p.trim());
+  return /^\d+[a-z]?$/i.test(parts[0]) && parts[1] ? [`${parts[1]}, ${parts[0]}`, parts.slice(2).join(', ')] : [parts[0], parts.slice(1).join(', ')];
+};
+const samePlace = (a, b) => metres(a, b) < 30;
+const SLOTS = { home: 'Casa', work: 'Trabalho' };
+const destTitle = dest => { const p = load('places', []).find(x => samePlace(x, dest)); return p && p.slot ? SLOTS[p.slot] : titleOf(dest.name)[0]; };
+function placeButton(name, address, image, act) {
+  const b = document.createElement('button'), label = document.createElement('span');
+  label.append(text('strong', name), text('small', address));
+  b.append(icon(ICON[image]), label);
+  b.onclick = act;
+  return b;
+}
+function drawPlaces() {
+  const saved = load('places', []);
+  const tile = (name, address, image, act) => { const b = document.createElement('button'); b.append(icon(ICON[image]), text('span', name), text('small', address)); b.onclick = act; return b; };
+  $('places').replaceChildren(
+    ...Object.entries(SLOTS).map(([key, name]) => {
+      const p = saved.find(x => x.slot === key);
+      return p ? tile(name, titleOf(p.name)[0], key, () => choose(p)) : tile(name, 'Definir', key, () => openFind(key));
+    }),
+    ...saved.filter(p => !p.slot).map(p => tile(...titleOf(p.name), 'star', () => choose(p))));
+}
+function openFind(forSlot = null) {
+  slot = forSlot;
+  $('query').value = '';
+  info('');
+  setView('find');
+  const recent = load('recent', []);
+  $('findTitle').textContent = slot ? `Onde fica: ${SLOTS[slot]}` : 'Recentes';
+  if (!recent.length) info('Digite rua, número e cidade e toque em Buscar.');
+  listPlaces(recent, 'clock');
+  $('query').focus();
+}
+function listPlaces(places, image) {
+  $('results').replaceChildren(...places.map(p => placeButton(...titleOf(p.name), image, () => {
+    if (!slot) { choose(p); return; }
+    const kept = save('places', [...load('places', []).filter(x => x.slot !== slot && !samePlace(x, p)), { lat: p.lat, lon: p.lon, name: p.name, slot }]);
+    const name = SLOTS[slot];
+    slot = null;
+    drawPlaces();
+    setView('home');
+    info(kept ? `${name}: endereço salvo neste aparelho.` : 'Este navegador não deixou salvar.');
+  })));
+}
+function addRecent(dest) {
+  if (dest.name === MAP_POINT) return;
+  save('recent', [{ lat: dest.lat, lon: dest.lon, name: dest.name }, ...load('recent', []).filter(p => !samePlace(p, dest))].slice(0, 8));
+}
+function drawKeep() {
+  if (plan) $('keepText').textContent = load('places', []).some(p => samePlace(p, plan.dest)) ? 'Lugar salvo' : 'Salvar lugar';
+}
+$('keepPlace').onclick = () => {
+  if (!plan) return;
+  const { lat, lon, name } = plan.dest, all = load('places', []), rest = all.filter(p => !samePlace(p, plan.dest));
+  const kept = save('places', rest.length < all.length ? rest : [...all, { lat, lon, name }]);
+  if (!kept) info('Este navegador não deixou salvar.');
+  drawKeep();
+  drawPlaces();
+};
+$('openFind').onclick = () => openFind();
+$('searchForm').querySelector('.back').onclick = () => { slot = null; choosing++; info(''); setView('home'); };
+
+// ---- settings ----
+const sets = Object.assign({ voice: true, radar: true, over: true, track: false }, load('sets', {}));
+const SETS = [['voice', 'Voz', 'Curvas e radares, no celular ou intercomunicador'], ['radar', 'Radar', 'Faixa vermelha ao se aproximar'],
+  ['over', 'Passou do limite', 'Velocidade fica vermelha'], ['track', 'Guardar trajeto', 'Grava por onde passou, só neste aparelho, para colorir o resumo']];
+function toggleSet(key) {
+  sets[key] = !sets[key];
+  save('sets', sets);
+  if (key === 'voice' && !sets.voice) hush();
+  drawSets();
+}
+function drawSets() {
+  $('sets').replaceChildren(...SETS.map(([key, name, about]) => {
+    const row = document.createElement('div'), label = document.createElement('span'), b = document.createElement('button');
+    label.append(text('strong', name), text('small', about));
+    b.className = 'sw';
+    b.setAttribute('role', 'switch');
+    b.setAttribute('aria-checked', String(sets[key]));
+    b.setAttribute('aria-label', name);
+    b.onclick = () => { toggleSet(key); [...$('sets').querySelectorAll('.sw')].find(x => x.getAttribute('aria-label') === name).focus(); };
+    row.append(label, b);
+    return row;
+  }));
+  $('mute').replaceChildren(icon(sets.voice ? ICON.sound : ICON.mute));
+  $('mute').setAttribute('aria-label', sets.voice ? 'Desligar voz' : 'Ligar voz');
+}
+$('mute').onclick = () => { toggleSet('voice'); speak('Voz ligada', true); };
+function setTheme(mode) {
+  themeMode = mode;
+  try { localStorage.setItem('theme', mode); } catch (e) { /* private mode */ }
+  applyTheme();
+}
+
+// ---- voice ----
+let ptBr = null;
+function findVoice() { ptBr = window.speechSynthesis?.getVoices().find(v => /^pt[-_]BR/i.test(v.lang)) || null; }
+findVoice();
+window.speechSynthesis?.addEventListener?.('voiceschanged', findVoice);
+function hush() { try { window.speechSynthesis?.cancel(); } catch (e) { /* no speech here */ } }
+function speak(words, urgent = false, done = null) {
+  if (!sets.voice && !done) return;
+  if (!window.speechSynthesis) { if (done) done(false); return; }
+  try {
+    if (urgent) window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(words);
+    u.lang = 'pt-BR';
+    if (ptBr) u.voice = ptBr;
+    if (done) { u.onend = () => done(true); u.onerror = () => done(false); }
+    window.speechSynthesis.speak(u);
+  } catch (e) { log(`voz falhou: ${e.message}`); if (done) done(false); }
+}
+$('tryVoice').onclick = () => {
+  let answered = false;
+  const result = ok => {
+    if (answered) return;
+    answered = true;
+    log(`teste de voz: ${ok ? 'ok' : 'sem resposta'}`);
+    $('voiceNote').textContent = ok ? 'Se não ouviu, aumente o volume e desligue o modo silencioso.' : 'Este navegador não conseguiu falar. A navegação segue sem voz.';
+  };
+  $('voiceNote').textContent = 'Falando…';
+  speak('Em 300 metros, vire à direita', true, result);
+  setTimeout(result, 8000, false);
+};
+const PHRASES = ['Siga em frente', 'Vire à esquerda', 'Vire à direita', 'Vire fechado à esquerda', 'Vire fechado à direita', 'Vire levemente à esquerda', 'Vire levemente à direita',
+  'Faça o retorno à esquerda', 'Faça o retorno à direita', 'Na bifurcação, siga à esquerda', 'Na bifurcação, siga à direita', 'Na bifurcação, siga pelo meio',
+  'Entre na via à esquerda', 'Entre na via à direita', 'Pegue a saída à esquerda', 'Pegue a saída à direita', 'Mantenha-se à esquerda', 'Mantenha-se à direita'];
+const phrase = cue => cue.text || PHRASES[cue.icon] || (cue.icon < 42 ? `Na rotatória, pegue a saída ${(cue.icon - 18) % 12 + 1}` : 'Destino');
+const onStreet = name => !name ? '' : `${/^(viaduto|túnel|largo|beco|corredor|elevado|anel)\b/i.test(name) ? ' no' : /^(rua|avenida|praça|travessa|alameda|estrada|rodovia|via|marginal|ponte|ladeira|viela)\b/i.test(name) ? ' na' : ' em'} ${name}`;
+// Each cue is spoken twice: early enough to change lanes, and right before it.
+function announce(me, cue, metresLeft) {
+  if (me.saidOn !== me.route) { me.saidOn = me.route; me.said = new Set(); }
+  const say = (key, words, urgent) => { if (!me.said.has(key)) { me.said.add(key); speak(words, urgent); } };
+  const near = Math.max(40, me.speed * 4), early = Math.max(300, me.speed * 15), end = cue.icon === 43;
+  if (metresLeft <= near) { me.said.add(`${cue.at}e`); if (!end) say(`${cue.at}n`, phrase(cue), true); }
+  else if (metresLeft <= early && metresLeft > near + 60) {
+    const m = metresLeft > 100 ? Math.round(metresLeft / 50) * 50 : 100;
+    say(`${cue.at}e`, end ? `Destino em ${m} metros` : `Em ${m} metros, ${phrase(cue)[0].toLowerCase()}${phrase(cue).slice(1)}${onStreet(cue.street)}`);
+  }
+}
+
+// ---- reminders by distance ----
+const careList = () => load('care', [{ name: 'Lubrificar a corrente', every: 500, done: 0 }, { name: 'Abastecer', every: 200, done: 0 }]);
+const careDue = () => careList().filter(c => c.done >= c.every).map(c => c.name);
+function addCare(km) { save('care', careList().map(c => ({ ...c, done: c.done + km }))); drawCare(); }
+function drawCare() {
+  const list = careList();
+  $('care').replaceChildren(...list.map((c, i) => {
+    const row = document.createElement('div'), label = document.createElement('span'), every = document.createElement('input'), b = text('button', 'Feito');
+    const left = Math.round(c.every - c.done);
+    label.append(text('strong', c.name), text('small', left > 0 ? `faltam ${left} km` : 'está na hora', left > 0 ? '' : 'due'));
+    Object.assign(every, { type: 'number', min: 10, max: 20000, step: 10, value: c.every, inputMode: 'numeric', ariaLabel: `${c.name}: a cada quantos km` });
+    every.onchange = () => { const v = Math.round(Number(every.value)); if (v >= 10 && v <= 20000) { list[i].every = v; save('care', list); } drawCare(); };
+    b.setAttribute('aria-label', `${c.name}: feito, zerar`);
+    b.onclick = () => { list[i].done = 0; save('care', list); drawCare(); };
+    row.append(label, every, b);
+    return row;
+  }));
+  $('tabs').children[2].classList.toggle('due', careDue().length > 0);
+}
+
+// ---- trip summary ----
+const oneKm = m => (m / 1000).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const dayOf = t => new Date(t.start).toLocaleString('pt-BR', { dateStyle: 'medium', timeStyle: 'short' });
+function showSummary(t, note = '') {
+  $('topSpeed').textContent = kmh(t.max);
+  $('sumName').textContent = t.name ? `${t.name}, ${dayOf(t)}` : dayOf(t);
+  $('sumStats').replaceChildren(...statCells(t, false).slice(1));
+  drawTrack(t);
+  $('sumNote').textContent = `${note}${missedNote(t)}`.trim();
+  $('sumNote').hidden = !$('sumNote').textContent;
+  setView('sum');
+  $('sum').scrollTop = 0;
+}
+function drawTrack(t) {
+  if (!t.path || t.path.length < 2) {
+    $('track').replaceChildren(text('p', sets.track ? 'Esta viagem não tem trajeto guardado.' : 'Para ver o caminho colorido por velocidade, ligue Guardar trajeto em Moto.', 'dim'));
+    return;
+  }
+  const stretch = Math.cos(t.path[0][0] * RAD), pts = t.path.map(([lat, lon, v]) => [lon * stretch, -lat, v]);
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), x0 = Math.min(...xs), y0 = Math.min(...ys);
+  const size = Math.max((Math.max(...xs) - x0) / 320, (Math.max(...ys) - y0) / 210) || 1, top = Math.max(1, ...pts.map(p => p[2]));
+  const x = p => ((p[0] - x0) / size + 15).toFixed(1), y = p => ((p[1] - y0) / size + 15).toFixed(1);
+  let lines = '';
+  for (let i = 1; i < pts.length; i++) {
+    const [a, b] = [pts[i - 1], pts[i]], part = b[2] / top;
+    lines += `<path d="M${x(a)} ${y(a)}L${x(b)} ${y(b)}" stroke="${part < 0.45 ? '#2f9e00' : part < 0.8 ? '#f2b600' : '#d3210f'}"/>`;
+  }
+  $('track').innerHTML = `<svg viewBox="0 0 350 240" fill="none" stroke-width="6" stroke-linecap="round" role="img" aria-label="Trajeto colorido por velocidade">${lines}</svg><div class="scale"></div><div class="ends"><small>devagar</small><small>rápido</small></div>`;
+}
+$('sumDone').onclick = () => setView('home');
+// Paths are heavy, so only the ten newest trips keep theirs.
+function saveTrips(trips) {
+  const slim = trips.slice(0, 100).map((t, i) => i < 10 ? t : { ...t, path: null });
+  return save('trips', slim) || save('trips', slim.map(t => ({ ...t, path: null })));
 }
 
 // ---- simulated cluster: same GATT calls, so it exercises the real code path ----
@@ -1479,7 +1775,7 @@ $('connect').onclick = async () => {
     setState(isSecureContext ? 'Navegador sem Web Bluetooth: use o Chrome no Android ou no PC, ou o Bluefy no iPhone' : 'Abra por localhost ou HTTPS: o Bluetooth exige isso', 'error');
     return;
   }
-  log(`página v12; busca ${$('all').checked ? 'sem filtro' : 'por Kawasaki'}; ${navigator.userAgent}`);
+  log(`página v13; busca ${$('all').checked ? 'sem filtro' : 'por Kawasaki'}; ${navigator.userAgent}`);
   try {
     const device = await navigator.bluetooth.requestDevice($('all').checked
       ? { acceptAllDevices: true, optionalServices: [SERVICE] }
@@ -1509,7 +1805,7 @@ async function findKnown() {
   $('again').hidden = !known;
 }
 findKnown();
-$('again').onclick = () => { if (known && !link) { log('página v12; reconexão direta'); open(known, false); } };
+$('again').onclick = () => { if (known && !link) { log('página v13; reconexão direta'); open(known, false); } };
 // Release the motorcycle when the page is reloaded or closed; otherwise it can stay held and vanish from scans.
 window.addEventListener('pagehide', () => {
   bike = null;
@@ -1539,33 +1835,29 @@ $('searchForm').onsubmit = async event => {
   $('query').blur();
   $('search').disabled = true;
   $('results').replaceChildren();
-  $('navInfo').textContent = 'Buscando…';
+  info('Buscando…');
   try {
     const near = await position().catch(e => { log(gpsError(e).toLowerCase()); return null; });
     const places = await searchPlaces(text, near);
-    $('navInfo').textContent = places.length ? 'Toque no destino certo.' : 'Nada encontrado. Tente rua, número e cidade.';
-    for (const place of places) {
-      const b = document.createElement('button');
-      b.textContent = place.name;
-      b.onclick = () => choose(place);
-      $('results').append(b);
-    }
+    info(places.length ? 'Toque no destino certo.' : 'Nada encontrado. Tente rua, número e cidade.');
+    $('findTitle').textContent = 'Resultados';
+    listPlaces(places, 'pin');
   } catch (e) {
     log(`busca falhou: ${e.message}`);
-    $('navInfo').textContent = 'A busca não respondeu. Confira a internet e tente de novo.';
+    info('A busca não respondeu. Confira a internet e tente de novo.');
   } finally { $('search').disabled = false; }
 };
 let choosing = 0;
 async function choose(dest) {
-  if (!inBrazil(dest)) { $('navInfo').textContent = 'Só destinos no Brasil.'; return; }
+  if (!inBrazil(dest)) { info('Só destinos no Brasil.'); return; }
   const turn = ++choosing;
   const buttons = [...$('results').children];
   buttons.forEach(b => { b.disabled = true; });
-  $('navInfo').textContent = 'Calculando rota…';
+  info('Calculando rota…');
   let from;
   try { from = await position(); } catch (e) {
     if (turn !== choosing) return;
-    $('navInfo').textContent = gpsError(e);
+    info(gpsError(e));
     buttons.forEach(b => { b.disabled = false; });
     return;
   }
@@ -1573,15 +1865,16 @@ async function choose(dest) {
     const routes = await fetchRoutes(from, dest, 3);
     if (turn !== choosing || nav) return; // a newer choice won
     plan = { dest, routes, route: routes[0] };
-    navUi(`${dest.name}. ${routes.length > 1 ? 'Escolha a rota.' : 'Só uma rota encontrada.'} Tempos sem trânsito.`);
-    expandMap(false);
+    navUi(`${routes.length > 1 ? '' : 'Só uma rota encontrada. '}Tempos sem trânsito.`);
+    addRecent(dest);
     listRoutes();
+    layout();
     showMe(from, from.heading);
     showAllRoutes();
   } catch (e) {
     if (turn !== choosing) return;
     log(`rota falhou: ${e.message}`);
-    $('navInfo').textContent = `Não consegui calcular a rota: ${e.message}.`;
+    info(`Não consegui calcular a rota: ${e.message}.`);
     buttons.forEach(b => { b.disabled = false; });
   }
 }
@@ -1605,21 +1898,10 @@ $('north').onclick = () => {
   if (map && !(nav && following)) map.easeTo({ bearing: 0, pitch: 0, duration: 300 });
 };
 $('overview').onclick = () => { following = false; syncMapKeys(); showAllRoutes(); };
-$('theme').onclick = () => {
-  themeMode = { auto: 'day', day: 'night', night: 'auto' }[themeMode] || 'auto';
-  try { localStorage.setItem('theme', themeMode); } catch (e) { /* private mode */ }
-  applyTheme();
-};
+$('theme').onclick = () => setTheme(wantedTheme() === 'day' ? 'night' : 'day');
 applyTheme();
-setInterval(applyTheme, 60000);
+setInterval(() => { if (themeMode === 'auto' && wantedTheme() !== document.body.dataset.mode) applyTheme(); }, 60000);
 setInterval(drawSpeed, 1000);
-function expandMap(on) {
-  document.body.classList.toggle('bigmap', on);
-  $('expand').setAttribute('aria-pressed', String(on));
-  if (map) map.resize();
-}
-$('expand').onclick = () => expandMap(!document.body.classList.contains('bigmap'));
-document.addEventListener('keydown', e => { if (e.key === 'Escape') expandMap(false); });
 // Deferred scripts have run by now, so the map library is there if it could be loaded.
 document.addEventListener('DOMContentLoaded', async () => {
   initMap();
@@ -1629,10 +1911,12 @@ $('start').onclick = () => startNav(false);
 $('rehearse').onclick = () => startNav(true);
 $('cancel').onclick = () => {
   plan = null;
-  $('results').replaceChildren();
-  navUi('Busque ou toque no mapa para escolher o destino, com a moto parada.');
+  choosing++;
+  navUi('Busque ou toque no mapa para escolher o destino.');
 };
-$('stop').onclick = () => { $('results').replaceChildren(); stopNav('Navegação encerrada.'); };
+$('stop').onclick = () => { $('ask').hidden = false; $('stopNo').focus(); };
+$('stopNo').onclick = () => { $('ask').hidden = true; };
+$('stopYes').onclick = () => stopNav('Navegação encerrada.');
 $('tripButton').onclick = () => { if (trip) endTrip(); else startTrip(false); };
 let wipeArmed = 0;
 $('wipe').onclick = () => {
@@ -1646,6 +1930,10 @@ $('wipe').onclick = () => {
   try { localStorage.removeItem('trips'); } catch (e) { /* private mode */ }
   showHistory();
 };
+drawPlaces();
+drawSets();
+drawCare();
+setView('home');
 recoverTrip();
 $('copy').onclick = async () => {
   try { await navigator.clipboard.writeText(lines.join('\n')); $('copy').textContent = 'Copiado'; }
