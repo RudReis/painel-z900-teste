@@ -48,6 +48,7 @@
 
   <section aria-label="Conexão">
     <div id="state" role="status">Desconectado</div>
+    <button id="again" class="main" hidden>Reconectar moto</button>
     <div class="row">
       <button id="connect" class="main">Conectar moto</button>
       <button id="simulate">Simular painel</button>
@@ -204,7 +205,7 @@ function setState(text, kind = '') {
 }
 function refreshButtons() {
   const idle = !link, ready = !!link && link.ready;
-  $('connect').disabled = $('simulate').disabled = !idle;
+  $('connect').disabled = $('simulate').disabled = $('again').disabled = !idle;
   $('disconnect').disabled = idle;
   for (const id of ['send', 'demo', 'clear']) $(id).disabled = !ready || !!nav;
   for (const id of ['prev', 'next']) $(id).disabled = !!nav;
@@ -264,6 +265,7 @@ async function open(device, simulated) {
       if (!answered) throw new Error('painel não respondeu a nenhum comando');
       me.ready = true;
       bike = device;
+      if (!simulated) remember(device);
       log(`pronto: ${answered} de 13 comandos respondidos`);
       if (me.caps && !me.caps.nav) log('AVISO: painel informou que não suporta navegação');
       setState(simulated ? 'Pronto (simulação)' : 'Pronto', 'ready');
@@ -700,7 +702,7 @@ $('connect').onclick = async () => {
     setState(isSecureContext ? 'Navegador sem Web Bluetooth: use o Chrome no Android ou no PC, ou o Bluefy no iPhone' : 'Abra por localhost ou HTTPS: o Bluetooth exige isso', 'error');
     return;
   }
-  log(`página v3; busca ${$('all').checked ? 'sem filtro' : 'por Kawasaki'}; ${navigator.userAgent}`);
+  log(`página v4; busca ${$('all').checked ? 'sem filtro' : 'por Kawasaki'}; ${navigator.userAgent}`);
   try {
     const device = await navigator.bluetooth.requestDevice($('all').checked
       ? { acceptAllDevices: true, optionalServices: [SERVICE] }
@@ -711,6 +713,32 @@ $('connect').onclick = async () => {
     setState('Nenhuma moto conectada');
   }
 };
+// A motorcycle the phone still holds does not advertise, so a scan cannot find it. Browsers with getDevices
+// can hand back an already authorised one, which connects without a scan.
+let known = null;
+function remember(device) {
+  known = device;
+  $('again').hidden = false;
+  try { localStorage.setItem('bike', device.id); } catch (e) { /* private mode */ }
+}
+async function findKnown() {
+  try {
+    const devices = await navigator.bluetooth.getDevices();
+    let id = null;
+    try { id = localStorage.getItem('bike'); } catch (e) { /* private mode */ }
+    known = devices.find(d => d.id === id) || devices.find(d => (d.name || '').startsWith('Kawasaki')) || null;
+    log(known ? 'moto já autorizada encontrada' : 'nenhuma moto autorizada guardada');
+  } catch (e) { log('este navegador não guarda motos autorizadas'); }
+  $('again').hidden = !known;
+}
+findKnown();
+$('again').onclick = () => { if (known && !link) { log('página v4; reconexão direta'); open(known, false); } };
+// Release the motorcycle when the page is reloaded or closed; otherwise it can stay held and vanish from scans.
+window.addEventListener('pagehide', () => {
+  bike = null;
+  if (nav) stopNav('Navegação encerrada.');
+  if (link) close(link, 'Desconectado');
+});
 $('simulate').onclick = () => open(fakeDevice(), true);
 $('disconnect').onclick = async () => {
   const me = link;
