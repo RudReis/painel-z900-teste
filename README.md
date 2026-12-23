@@ -7,6 +7,8 @@ Chrome no Android ou no PC; no iPhone, o navegador Bluefy. A tela precisa ficar 
 - A navegação por GPS só foi testada em simulação. Configure tudo com a moto parada.
 - Não há trânsito, radares nem bloqueios.
 
+O resumo de viagem (velocidade máxima, média, distância) vem do GPS e fica só no navegador, sem coordenadas.
+
 Sua posição e o destino são enviados aos serviços públicos do OpenStreetMap: Nominatim (busca) e OSRM (rota).
 O mapa usa MapLibre GL e OpenFreeMap, que recebe a área exibida.
 Dados © [colaboradores do OpenStreetMap](https://www.openstreetmap.org/copyright).

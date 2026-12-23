@@ -25,6 +25,14 @@
   main > details > summary::after { content:'+'; color:var(--green); font-size:1.5rem; }
   main > details[open] > summary::after { content:'–'; }
   main > details > section { padding:4px 0 14px; clip-path:none; }
+  h2 { font:italic 800 1.4rem/1 var(--wide); margin:0; }
+  .stats { margin:0; display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:14px 10px; }
+  .stats dt { color:var(--dim); font-size:.85rem; }
+  .stats dd { margin:0; font:800 1.8rem/1.1 var(--wide); font-variant-numeric:tabular-nums; }
+  #tripStats > div:first-child dd { color:var(--green); font-size:2.6rem; }
+  #history > summary { min-height:44px; display:flex; align-items:center; cursor:pointer; }
+  #trips { display:grid; gap:18px; margin-bottom:14px; }
+  #trips dd { font-size:1.3rem; }
   .row { display:flex; gap:8px; flex-wrap:wrap; }
   .row > * { flex:1 1 120px; min-width:0; }
   button, select, input[type=number], input[type=search] { font:inherit; min-height:50px; border:0; border-radius:0; background:var(--key); color:var(--text); padding:8px 14px; width:100%; }
@@ -116,6 +124,18 @@
     </div>
     <button id="stop" hidden>Encerrar navegação</button>
     <p class="small">Sem trânsito, radares ou bloqueios. Obedeça à sinalização. Sua posição e o destino vão para os serviços do OpenStreetMap (Nominatim e OSRM); a área vista no mapa, para o OpenFreeMap. Dados © <a href="https://www.openstreetmap.org/copyright">colaboradores do OpenStreetMap</a>.</p>
+  </section>
+
+  <section id="trip" aria-label="Viagem">
+    <h2>Viagem</h2>
+    <dl id="tripStats" class="stats" hidden></dl>
+    <p id="tripInfo" role="status">Grava velocidade máxima, média e distância pelo GPS. Começa sozinha ao iniciar uma navegação.</p>
+    <button id="tripButton">Gravar viagem sem destino</button>
+    <details id="history" hidden>
+      <summary>Histórico</summary>
+      <div id="trips"></div>
+      <button id="wipe">Apagar histórico</button>
+    </details>
   </section>
 
   <details>
@@ -435,7 +455,7 @@ async function keepAwake() {
   catch (e) { log('tela pode apagar sozinha: no iPhone, Ajustes > Tela e Brilho > Bloqueio Automático > Nunca'); }
 }
 // The browser drops the wake lock whenever the page is hidden.
-document.addEventListener('visibilitychange', () => { if (!document.hidden && (nav || link)) keepAwake(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && (nav || link || trip)) keepAwake(); });
 
 // ---- navigation: route geometry ----
 const ROUTERS = ['https://routing.openstreetmap.de/routed-car/route/v1/driving/', 'https://router.project-osrm.org/route/v1/driving/'];
@@ -719,6 +739,7 @@ function startNav(simulated) {
   showCue('', 'Aguardando GPS…');
   log(`navegação iniciada${simulated ? ' (simulação)' : ''}: ${showMetres(roundMetres(me.route.total))}`);
   keepAwake();
+  if (!simulated && !trip) startTrip(true);
   if (simulated) {
     let at = 0;
     const move = () => {
@@ -752,6 +773,7 @@ function stopNav(info, lastFrame = clearFrame()) {
   sendNav(lastFrame);
   log(info.toLowerCase());
   navUi(info);
+  if (trip && trip.auto) endTrip();
 }
 
 function onFix(me, fix) {
@@ -829,6 +851,118 @@ async function reroute(me, fix) {
   }
 }
 
+// ---- trip recorder: GPS only, kept on this device, never stores coordinates ----
+const MAX_PLAUSIBLE_MS = 90, SPEED_ACCURACY_M = 30, GAP_S = 10, MIN_TRIP_M = 50, RESUME_MS = 10 * 60000;
+let trip = null;
+
+const load = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch (e) { return fallback; } };
+const save = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch (e) { return false; } };
+const kmh = ms => Math.round(ms * 3.6);
+
+const newTrip = (auto, start = Date.now()) => ({ auto, start, end: start, metres: 0, moving: 0, max: 0, missed: 0,
+  now: 0, last: null, savedAt: 0, watch: null });
+const tripData = ({ auto, start, end, metres, moving, max, missed }) => ({ auto, start, end, metres, moving, max, missed });
+
+function addFix(t, c, time) {
+  if (!(c.accuracy <= SPEED_ACCURACY_M)) return;
+  const fix = { lat: c.latitude, lon: c.longitude, time, speed: c.speed >= 0 && c.speed < MAX_PLAUSIBLE_MS ? c.speed : null };
+  const last = t.last;
+  if (last && time <= last.time) return;
+  t.now = fix.speed ?? 0;
+  t.end = time;
+  t.last = fix;
+  if (!last) return;
+  const dt = (time - last.time) / 1000, d = metres(last, fix);
+  if (d / dt > MAX_PLAUSIBLE_MS) return; // position jump
+  const moving = fix.speed === null ? d > 2 * dt : fix.speed > 1;
+  if (dt > GAP_S) {
+    // The straight line is a lower bound for what was ridden while the GPS was silent.
+    if (d > 100) { t.metres += d; t.missed += dt; }
+    return;
+  }
+  if (moving) { t.metres += d; t.moving += dt; }
+  // A top speed must hold for two readings in a row, so a single GPS spike does not count.
+  if (fix.speed !== null && last.speed !== null) t.max = Math.max(t.max, Math.min(fix.speed, last.speed));
+}
+
+function statCells(t, live) {
+  const average = t.moving > 0 ? t.metres / (t.moving + t.missed) : 0;
+  const cells = [['Máxima', `${kmh(t.max)} km/h`], ['Média andando', `${kmh(average)} km/h`],
+    ['Distância', `${(t.metres / 1000).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km`],
+    ['Tempo andando', showTime(t.moving + t.missed)]];
+  if (live) cells.unshift(['Agora', `${kmh(t.now)} km/h`]);
+  else cells.push(['Tempo total', showTime((t.end - t.start) / 1000)]);
+  return cells.flatMap(([name, value]) => {
+    const dt = document.createElement('dt'), dd = document.createElement('dd'), div = document.createElement('div');
+    dt.textContent = name; dd.textContent = value; div.append(dt, dd);
+    return [div];
+  });
+}
+const missedNote = t => t.missed > 0 ? ` GPS ficou ${showTime(t.missed)} sem sinal: máxima e distância podem ser maiores.` : '';
+
+function showTrip(t, live, info) {
+  $('tripStats').hidden = false;
+  $('tripStats').replaceChildren(...statCells(t, live));
+  $('tripInfo').textContent = info;
+  $('tripButton').textContent = live ? 'Encerrar viagem' : 'Gravar viagem sem destino';
+}
+
+function startTrip(auto, resume = null) {
+  const me = trip = Object.assign(newTrip(auto), resume);
+  if (resume) me.missed += Math.max(0, (Date.now() - me.end) / 1000);
+  showTrip(me, true, 'Gravando. Deixe a página aberta e a tela ligada.');
+  log(resume ? 'viagem retomada' : 'viagem iniciada');
+  keepAwake();
+  me.watch = navigator.geolocation.watchPosition(p => {
+    if (trip !== me) return;
+    addFix(me, p.coords, p.timestamp);
+    showTrip(me, true, p.coords.accuracy <= SPEED_ACCURACY_M ? `Gravando.${missedNote(me)}` : 'Gravando. GPS ainda impreciso.');
+    if (Date.now() - me.savedAt > 5000) { me.savedAt = Date.now(); save('trip-now', tripData(me)); }
+  }, e => {
+    if (trip === me && e.code === 1) { endTrip(); $('tripInfo').textContent = gpsError(e); }
+  }, { enableHighAccuracy: true, maximumAge: 0 });
+}
+
+function endTrip() {
+  const me = trip;
+  if (!me) return;
+  trip = null;
+  navigator.geolocation.clearWatch(me.watch);
+  me.end = Math.max(me.end, Date.now());
+  try { localStorage.removeItem('trip-now'); } catch (e) { /* private mode */ }
+  log('viagem encerrada');
+  if (me.metres < MIN_TRIP_M) { showTrip(me, false, 'Viagem curta demais, não foi salva.'); return; }
+  const trips = load('trips', []), record = Math.max(0, ...trips.map(t => t.max));
+  const saved = save('trips', [tripData(me), ...trips].slice(0, 100));
+  const best = trips.length && kmh(me.max) > kmh(record) ? ' Nova máxima do histórico.' : '';
+  showTrip(me, false, (saved ? 'Viagem salva neste aparelho.' : 'Não foi possível salvar neste navegador.') + best + missedNote(me));
+  showHistory();
+}
+
+function showHistory() {
+  const trips = load('trips', []);
+  $('history').hidden = !trips.length;
+  $('trips').replaceChildren(...trips.map(t => {
+    const box = document.createElement('div'), when = document.createElement('p'), dl = document.createElement('dl');
+    when.textContent = new Date(t.start).toLocaleString('pt-BR', { dateStyle: 'medium', timeStyle: 'short' }) + (t.missed > 0 ? ' · incompleta' : '');
+    dl.className = 'stats';
+    dl.append(...statCells(t, false));
+    box.append(when, dl);
+    return box;
+  }));
+}
+
+// A reload in the middle of a ride carries on; an older leftover is filed as finished.
+function recoverTrip() {
+  const left = load('trip-now', null);
+  if (left && Date.now() - left.end < RESUME_MS) startTrip(false, left);
+  else if (left) {
+    try { localStorage.removeItem('trip-now'); } catch (e) { /* private mode */ }
+    if (left.metres >= MIN_TRIP_M) save('trips', [left, ...load('trips', [])].slice(0, 100));
+  }
+  showHistory();
+}
+
 // ---- simulated cluster: same GATT calls, so it exercises the real code path ----
 function fakeDevice() {
   const dev = new EventTarget(), channels = {};
@@ -893,7 +1027,7 @@ $('connect').onclick = async () => {
     setState(isSecureContext ? 'Navegador sem Web Bluetooth: use o Chrome no Android ou no PC, ou o Bluefy no iPhone' : 'Abra por localhost ou HTTPS: o Bluetooth exige isso', 'error');
     return;
   }
-  log(`página v6; busca ${$('all').checked ? 'sem filtro' : 'por Kawasaki'}; ${navigator.userAgent}`);
+  log(`página v7; busca ${$('all').checked ? 'sem filtro' : 'por Kawasaki'}; ${navigator.userAgent}`);
   try {
     const device = await navigator.bluetooth.requestDevice($('all').checked
       ? { acceptAllDevices: true, optionalServices: [SERVICE] }
@@ -923,10 +1057,11 @@ async function findKnown() {
   $('again').hidden = !known;
 }
 findKnown();
-$('again').onclick = () => { if (known && !link) { log('página v6; reconexão direta'); open(known, false); } };
+$('again').onclick = () => { if (known && !link) { log('página v7; reconexão direta'); open(known, false); } };
 // Release the motorcycle when the page is reloaded or closed; otherwise it can stay held and vanish from scans.
 window.addEventListener('pagehide', () => {
   bike = null;
+  if (trip) { save('trip-now', tripData(trip)); navigator.geolocation.clearWatch(trip.watch); trip = null; }
   if (nav) stopNav('Navegação encerrada.');
   if (link) close(link, 'Desconectado');
 });
@@ -1013,6 +1148,20 @@ $('cancel').onclick = () => {
   navUi('Busque ou toque no mapa para escolher o destino, com a moto parada.');
 };
 $('stop').onclick = () => { $('results').replaceChildren(); stopNav('Navegação encerrada.'); };
+$('tripButton').onclick = () => { if (trip) endTrip(); else startTrip(false); };
+let wipeArmed = 0;
+$('wipe').onclick = () => {
+  if (Date.now() - wipeArmed > 4000) {
+    wipeArmed = Date.now();
+    $('wipe').textContent = 'Toque de novo para apagar tudo';
+    setTimeout(() => { $('wipe').textContent = 'Apagar histórico'; }, 4000);
+    return;
+  }
+  wipeArmed = 0;
+  try { localStorage.removeItem('trips'); } catch (e) { /* private mode */ }
+  showHistory();
+};
+recoverTrip();
 $('copy').onclick = async () => {
   try { await navigator.clipboard.writeText(lines.join('\n')); $('copy').textContent = 'Copiado'; }
   catch (e) { $('copy').textContent = 'Não foi possível copiar'; }
