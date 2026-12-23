@@ -59,13 +59,20 @@
   #cueStreet { font-size:1.1rem; color:var(--text); }
   #turnIcon { width:84px; margin:auto; }
   #mapBox { position:relative; }
-  #map { height:360px; clip-path:var(--cut); color:#222; background:#0c0e0c; }
-  .navigating #map { height:46vh; }
+  #map { height:400px; clip-path:var(--cut); color:#222; background:#0c0e0c; }
+  .navigating #map { height:max(46vh,360px); }
   .navigating header, .navigating #conn:has(#state.ready) { display:none; }
   .navigating main { padding-top:12px; }
   #mapKeys { position:absolute; right:10px; top:10px; display:grid; gap:6px; }
   main #mapKeys button, main #locate { width:48px; min-height:48px; padding:0; display:grid; place-items:center; background:#060706; }
   main #locate { position:absolute; left:10px; bottom:14px; }
+  #theme span { font:800 .62rem/1 var(--wide); }
+  main #mapKeys #theme { align-content:center; gap:3px; }
+  #speed { position:absolute; left:10px; bottom:14px; width:88px; height:88px; display:grid; place-content:center; text-align:center; background:#060706; color:#fff; clip-path:polygon(26% 3%,74% 3%,100% 50%,74% 97%,26% 97%,0 50%); }
+  #speed strong { font:800 2.3rem/.95 var(--wide); font-variant-numeric:tabular-nums; }
+  #speed span { font-size:.75rem; color:var(--dim); }
+  main #speed:not([hidden]) + #locate { left:106px; }
+  .bigmap #speed { bottom:28px; }
   main #locate.away, main #mapKeys button[aria-pressed=true] { background:var(--green); color:#071002; }
   #mapCue { position:absolute; left:10px; right:68px; top:10px; min-height:84px; padding:10px 14px; display:flex; align-items:center; gap:12px; background:#060706; clip-path:var(--cut); }
   #mapCueIcon { width:60px; flex:none; }
@@ -134,8 +141,10 @@
         <button id="zoomIn" aria-label="Aproximar"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
         <button id="zoomOut" aria-label="Afastar"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/></svg></button>
         <button id="north" aria-label="Norte sempre para cima" aria-pressed="false"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l5 9H7z" fill="currentColor"/><path d="M7 12h10l-5 9z"/></svg></button>
+        <button id="theme"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor"/></svg><span id="themeName">AUTO</span></button>
         <button id="overview" aria-label="Ver rota inteira" hidden><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h7a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h7"/></svg></button>
       </div>
+      <div id="speed" hidden><strong id="speedNow">–</strong><span>km/h</span></div>
       <button id="locate" aria-label="Centralizar na minha posição"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
     </div>
     <div id="routes"></div>
@@ -638,32 +647,135 @@ function pointAt(route, at) {
   return { lat: a.lat + t * (b.lat - a.lat), lon: a.lon + t * (b.lon - a.lon), heading: (Math.atan2(sx, sy) / RAD + 360) % 360 };
 }
 
+// ---- map style: our own drawing of the open OpenMapTiles data, in a day and a night version ----
+const NO_LINES = { type: 'FeatureCollection', features: [] };
+const THEMES = {
+  day: { land: '#eceee8', green: '#cde6bd', water: '#a5d3ec', building: '#dfe1da', road: '#ffffff', roadCase: '#c3c8be', main: '#ffe59a', mainCase: '#d9b04a',
+    fast: '#ffc04d', fastCase: '#bf8113', path: '#bcc1b6', text: '#262c25', halo: '#ffffff', waterText: '#2b6a8c', arrow: '#8a9186',
+    route: '#3fb50a', routeCase: '#1c5a02', other: '#8d968a', otherCase: '#ffffff', turn: '#ffffff', turnCase: '#143f02', fuel: '#c2410c' },
+  night: { land: '#0f1410', green: '#15271a', water: '#12313f', building: '#1a201b', road: '#3e4740', roadCase: '#0a0d0a', main: '#5f6c60', mainCase: '#0a0d0a',
+    fast: '#7f8c7f', fastCase: '#0a0d0a', path: '#333b34', text: '#eaf0e8', halo: '#0a0d0a', waterText: '#8cc4dd', arrow: '#9aa598',
+    route: '#66d11f', routeCase: '#0c2600', other: '#a9b3a7', otherCase: '#0a0d0a', turn: '#ffffff', turnCase: '#0c2600', fuel: '#ffb35c' } };
+
+const ROADS = [ // [id, classes, first zoom, width at zoom 10, 14, 18, colour key]
+  ['service', ['service', 'track'], 14, 0.3, 1.5, 13, 'road'], ['minor', ['minor'], 12, 0.4, 3.5, 26, 'road'],
+  ['tertiary', ['tertiary'], 10, 0.8, 6, 32, 'road'], ['main', ['primary', 'secondary'], 8, 1.4, 8, 38, 'main'],
+  ['fast', ['motorway', 'trunk'], 5, 2.2, 10, 44, 'fast']];
+
+function mapStyle(theme) {
+  const c = THEMES[theme], src = { source: 'osm' };
+  const width = (a, b, d, extra = 0) => ['interpolate', ['exponential', 1.6], ['zoom'], 10, a + extra / 3, 14, b + extra, 18, d + extra * 1.6];
+  const isLine = ['match', ['geometry-type'], ['LineString', 'MultiLineString'], true, false];
+  const round = { 'line-cap': 'round', 'line-join': 'round' };
+  const name = ['coalesce', ['get', 'name:pt'], ['get', 'name']];
+  const text = (color = c.text) => ({ 'text-color': color, 'text-halo-color': c.halo, 'text-halo-width': 1.8 });
+  const fill = (id, layer, color, filter, minzoom = 0) => ({ id, type: 'fill', ...src, 'source-layer': layer, minzoom, ...(filter && { filter }), paint: { 'fill-color': color } });
+  const road = ([id, classes, minzoom, a, b, d, key], casing) => ({ id: `road-${id}${casing ? '-case' : ''}`, type: 'line', ...src, 'source-layer': 'transportation', minzoom,
+    filter: ['all', isLine, ['match', ['get', 'class'], classes, true, false]], layout: round,
+    paint: { 'line-color': c[casing ? `${key}Case` : key], 'line-width': width(a, b, d, casing ? 1.6 : 0) } });
+  const route = (id, source, color, w, filter) => ({ id, type: 'line', source, layout: round, ...(filter && { filter }), paint: { 'line-color': color, 'line-width': w } });
+  const picked = ['get', 'picked'], notPicked = ['!', picked];
+  return { version: 8, glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+    sources: { osm: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' }, routes: { type: 'geojson', data: NO_LINES },
+      near: { type: 'geojson', data: NO_LINES }, turn: { type: 'geojson', data: NO_LINES } },
+    layers: [
+      { id: 'land', type: 'background', paint: { 'background-color': c.land } },
+      fill('nature', 'landcover', c.green, ['match', ['get', 'class'], ['grass', 'wood'], true, false]),
+      fill('park', 'park', c.green),
+      fill('water', 'water', c.water),
+      { id: 'river', type: 'line', ...src, 'source-layer': 'waterway', minzoom: 11, paint: { 'line-color': c.water, 'line-width': width(0.6, 1.5, 7) } },
+      fill('building', 'building', c.building, null, 15),
+      { id: 'border', type: 'line', ...src, 'source-layer': 'boundary', filter: ['<=', ['get', 'admin_level'], 4], paint: { 'line-color': c.path, 'line-dasharray': [3, 2] } },
+      { id: 'path', type: 'line', ...src, 'source-layer': 'transportation', minzoom: 16, filter: ['all', isLine, ['==', ['get', 'class'], 'path']],
+        paint: { 'line-color': c.path, 'line-width': 1.5, 'line-dasharray': [2, 2] } },
+      ...ROADS.map(r => road(r, true)), ...ROADS.map(r => road(r, false)),
+      { id: 'oneway', type: 'symbol', ...src, 'source-layer': 'transportation', minzoom: 16, filter: ['all', isLine, ['match', ['get', 'oneway'], [1, -1], true, false], ['!=', ['get', 'class'], 'path']],
+        layout: { 'symbol-placement': 'line', 'symbol-spacing': 130, 'icon-image': 'arrow', 'icon-size': 0.42, 'icon-rotate': ['match', ['get', 'oneway'], -1, 270, 90] }, paint: { 'icon-color': c.arrow } },
+      route('others-case', 'routes', c.otherCase, 11, notPicked), route('others', 'routes', c.other, 7, notPicked),
+      route('picked-case', 'routes', c.routeCase, 15, picked), route('near-case', 'near', c.routeCase, 15),
+      route('picked', 'routes', c.route, 10, picked), route('near', 'near', c.route, 10),
+      { ...route('turn-case', 'turn', c.turnCase, 10, isLine), minzoom: 14 }, { ...route('turn', 'turn', c.turn, 6, isLine), minzoom: 14 },
+      { id: 'turn-head', type: 'symbol', source: 'turn', minzoom: 14, filter: ['==', ['geometry-type'], 'Point'],
+        layout: { 'icon-image': 'arrow', 'icon-size': 1, 'icon-rotate': ['get', 'heading'], 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true },
+        paint: { 'icon-color': c.turn } },
+      { id: 'fuel', type: 'circle', ...src, 'source-layer': 'poi', minzoom: 14, filter: ['==', ['get', 'class'], 'fuel'],
+        paint: { 'circle-radius': 6, 'circle-color': c.fuel, 'circle-stroke-color': c.halo, 'circle-stroke-width': 2 } },
+      { id: 'street-name', type: 'symbol', ...src, 'source-layer': 'transportation_name', minzoom: 13, filter: ['!=', ['get', 'class'], 'path'],
+        layout: { 'symbol-placement': 'line', 'symbol-spacing': 320, 'text-field': name, 'text-font': ['Noto Sans Bold'], 'text-size': ['interpolate', ['linear'], ['zoom'], 13, 11, 17, 15] }, paint: text() },
+      { id: 'fuel-name', type: 'symbol', ...src, 'source-layer': 'poi', minzoom: 15, filter: ['==', ['get', 'class'], 'fuel'],
+        layout: { 'text-field': ['coalesce', name, 'Posto'], 'text-font': ['Noto Sans Regular'], 'text-size': 12, 'text-anchor': 'top', 'text-offset': [0, 0.8], 'text-max-width': 8 }, paint: text(c.fuel) },
+      { id: 'district', type: 'symbol', ...src, 'source-layer': 'place', minzoom: 11, maxzoom: 15, filter: ['match', ['get', 'class'], ['suburb', 'neighbourhood', 'quarter'], true, false],
+        layout: { 'text-field': name, 'text-font': ['Noto Sans Regular'], 'text-size': 13, 'text-max-width': 8 }, paint: text() },
+      { id: 'town', type: 'symbol', ...src, 'source-layer': 'place', minzoom: 5, maxzoom: 14, filter: ['match', ['get', 'class'], ['city', 'town', 'village'], true, false],
+        layout: { 'text-field': name, 'text-font': ['Noto Sans Bold'], 'text-size': ['match', ['get', 'class'], 'city', 17, 14], 'symbol-sort-key': ['coalesce', ['get', 'rank'], 99] }, paint: text() },
+      { id: 'state', type: 'symbol', ...src, 'source-layer': 'place', maxzoom: 6, filter: ['match', ['get', 'class'], ['country', 'state'], true, false],
+        layout: { 'text-field': name, 'text-font': ['Noto Sans Regular'], 'text-size': 13 }, paint: text() }] };
+}
+
+// One white-on-clear arrow pointing up; the style colours it.
+function arrowImage() {
+  const size = 64, ctx = Object.assign(document.createElement('canvas'), { width: size, height: size }).getContext('2d');
+  ctx.beginPath();
+  for (const [x, y] of [[32, 6], [56, 54], [32, 43], [8, 54]]) ctx.lineTo(x, y);
+  ctx.closePath();
+  ctx.fill();
+  return ctx.getImageData(0, 0, size, size);
+}
+
+// Height of the sun in degrees, good to about a degree.
+function sunHeight(lat, lon, date = new Date()) {
+  const d = date / 86400000 - 10957.5, g = (357.529 + 0.98560028 * d) * RAD;
+  const l = (280.459 + 0.98564736 * d + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * RAD, tilt = 23.439 * RAD;
+  const dec = Math.asin(Math.sin(tilt) * Math.sin(l)), ra = Math.atan2(Math.cos(tilt) * Math.sin(l), Math.cos(l)) / RAD;
+  const hour = (280.46062 + 360.98564737 * d + lon - ra) * RAD;
+  return Math.asin(Math.sin(lat * RAD) * Math.sin(dec) + Math.cos(lat * RAD) * Math.cos(dec) * Math.cos(hour)) / RAD;
+}
+
+let themeMode = 'auto', theme = null; // mode is auto, day or night; theme is what is drawn
+try { themeMode = localStorage.getItem('theme') || 'auto'; } catch (e) { /* private mode */ }
+let lastPlace = null;
+function wantedTheme() {
+  if (themeMode !== 'auto') return themeMode;
+  if (lastPlace) return sunHeight(lastPlace.lat, lastPlace.lon) > -2 ? 'day' : 'night';
+  const h = new Date().getHours();
+  return h >= 6 && h < 18 ? 'day' : 'night';
+}
+function applyTheme() {
+  const names = { auto: 'automático', day: 'dia', night: 'noite' };
+  $('theme').setAttribute('aria-label', `Cores do mapa: ${names[themeMode]}`);
+  $('themeName').textContent = { auto: 'AUTO', day: 'DIA', night: 'NOITE' }[themeMode];
+  const next = wantedTheme();
+  if (!mapReady || next === theme) return;
+  theme = next;
+  // Repaint in place, so the route and the camera are untouched.
+  for (const layer of mapStyle(theme).layers) for (const [key, value] of Object.entries(layer.paint)) map.setPaintProperty(layer.id, key, value);
+}
+
+// ---- speed badge ----
+let speedSeen = 0, speedNow = 0;
+function showSpeed(ms) { speedSeen = Date.now(); speedNow = ms; drawSpeed(); }
+function drawSpeed() {
+  $('speed').hidden = !nav && !trip;
+  // A parked phone may report nothing, so zero stays; a moving reading must not freeze.
+  $('speedNow').textContent = speedSeen && (speedNow < 1 || Date.now() - speedSeen < 4000) ? kmh(speedNow) : '–';
+}
+
 function initMap() {
   if (!window.maplibregl) { $('mapBox').hidden = true; log('mapa indisponível'); return; }
   try {
-    map = new maplibregl.Map({ container: 'map', style: 'https://tiles.openfreemap.org/styles/dark',
+    theme = wantedTheme();
+    map = new maplibregl.Map({ container: 'map', style: mapStyle(theme), maxPitch: 60,
       center: [-50, -15], zoom: 3, attributionControl: { compact: true } });
   } catch (e) { $('mapBox').hidden = true; map = null; log(`mapa indisponível: ${e.message}`); return; }
+  map.on('styleimagemissing', e => { if (e.id === 'arrow' && !map.hasImage('arrow')) map.addImage('arrow', arrowImage(), { sdf: true, pixelRatio: 2 }); });
   map.on('load', () => {
-    // Extruded buildings hide the streets once the map is tilted.
-    for (const l of map.getStyle().layers) if (l.type === 'fill-extrusion') map.removeLayer(l.id);
-    // The stock dark style is too faint to read outdoors.
-    for (const l of map.getStyle().layers) {
-      if (l.type === 'line' && l['source-layer'] === 'transportation') map.setPaintProperty(l.id, 'line-color', /motorway|trunk|primary|major/.test(l.id) ? '#7d877c' : '#4b534b');
-      if (l.type === 'symbol') { map.setPaintProperty(l.id, 'text-color', '#e4e9e2'); map.setPaintProperty(l.id, 'text-halo-color', '#0c0e0c'); }
-    }
     document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
-    map.addSource('routes', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-    const layout = { 'line-cap': 'round', 'line-join': 'round' };
-    map.addLayer({ id: 'others', type: 'line', source: 'routes', filter: ['!', ['get', 'picked']], layout,
-      paint: { 'line-color': '#b9c2b7', 'line-width': 7 } });
-    map.addLayer({ id: 'picked', type: 'line', source: 'routes', filter: ['get', 'picked'], layout,
-      paint: { 'line-color': '#66d11f', 'line-width': 9 } });
-    map.addSource('near', { type: 'geojson', data: NO_LINES });
-    map.addLayer({ id: 'near', type: 'line', source: 'near', layout, paint: { 'line-color': '#66d11f', 'line-width': 9 } });
     mapReady = true;
+    applyTheme();
     drawRoutes();
   });
+  // Seen once: everything loaded but the first frame never came, and a forced redraw fixed it.
+  const nudge = setInterval(() => { if (mapReady) clearInterval(nudge); else if (map.isStyleLoaded()) map.redraw(); }, 1500);
   const hold = until => { heldUntil = until; };
   map.getCanvasContainer().addEventListener('pointerdown', () => hold(Infinity));
   for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, () => { if (heldUntil === Infinity) hold(performance.now() + 200); });
@@ -687,14 +799,17 @@ function initMap() {
 function drawRoutes() {
   if (!mapReady) return;
   if (nav) drawNear(nav, nav.progress);
-  else map.getSource('near').setData(NO_LINES);
+  else {
+    map.getSource('near').setData(NO_LINES);
+    map.getSource('turn').setData(NO_LINES);
+  }
   const routes = plan ? plan.routes : [], picked = plan && plan.route;
   if (!nav) map.getSource('routes').setData({ type: 'FeatureCollection', features: routes.map((r, index) => ({ type: 'Feature',
     properties: { index, picked: r === picked }, geometry: { type: 'LineString', coordinates: r.points.map(lonLat) } })) });
   const dest = nav ? nav.dest : plan && plan.dest;
   if (pin && pin.dest === dest) return;
   if (pin) pin.remove();
-  pin = dest ? new maplibregl.Marker({ color: '#ffffff' }).setLngLat(lonLat(dest)).addTo(map) : null;
+  pin = dest ? new maplibregl.Marker({ color: '#e0261c' }).setLngLat(lonLat(dest)).addTo(map) : null;
   if (pin) pin.dest = dest;
 }
 
@@ -715,6 +830,7 @@ function showAllRoutes() {
 }
 
 function showMe(at, heading) {
+  lastPlace = at;
   if (!map) return;
   if (!marker) {
     const el = document.createElement('div');
@@ -792,11 +908,21 @@ function moveCamera(place, head, speed, dt) {
     padding: { top: cam.top, bottom: 0, left: 0, right: 0 } });
 }
 
+// White arrow painted over the next turn, following the road's shape.
+function drawTurn(me, cue) {
+  if (!mapReady || me.turn === cue) return;
+  me.turn = cue;
+  const from = Math.max(0, cue.at - 35), to = Math.min(me.route.total, cue.until + 30);
+  if (cue.icon === 43 || to - from < 20) { map.getSource('turn').setData(NO_LINES); return; }
+  const tip = pointAt(me.route, to);
+  map.getSource('turn').setData({ type: 'FeatureCollection', features: [lineData(me.route, from, to),
+    { type: 'Feature', properties: { heading: tip.heading }, geometry: { type: 'Point', coordinates: lonLat(tip) } }] });
+}
+
 const lineData = (route, from, to) => {
   const line = [pointAt(route, from), ...route.points.filter(p => p.at > from && p.at < to), pointAt(route, to)].map(lonLat);
   return { type: 'Feature', properties: { picked: true, index: 0 }, geometry: { type: 'LineString', coordinates: line } };
 };
-const NO_LINES = { type: 'FeatureCollection', features: [] };
 
 // The near stretch is redrawn often and stays short; the rest of the route changes once per kilometre.
 function drawNear(me, at) {
@@ -845,6 +971,7 @@ function navUi(info) {
   $('cue').hidden = !nav;
   document.body.classList.toggle('navigating', !!nav);
   syncMapKeys();
+  drawSpeed();
   drawRoutes();
   if (info) $('navInfo').textContent = info;
   refreshButtons();
@@ -936,6 +1063,7 @@ function onFix(me, fix) {
   const ahead = 150 + fix.speed * 2 * (now - me.lastFix) / 1000;
   me.lastFix = now;
   me.speed = fix.speed;
+  showSpeed(fix.speed);
   const limit = me.joined ? Math.max(OFF_ROUTE_M, fix.accuracy * 1.2) : route.snap + 60;
   let hit = matchRoute(route, fix, me.progress - 60, me.progress + ahead);
   if (hit.off > limit) {
@@ -970,6 +1098,7 @@ function render(me) {
   const dist = roundMetres(Math.max(0, cue.at - me.progress));
   navSend(me, turnByTurn(FLAG.NAVIGATING, cue.icon, 1, dist));
   const name = cue.text || TURNS[cue.icon];
+  drawTurn(me, cue);
   showCue(showMetres(dist), dist >= 500 ? `Siga a via, depois: ${name.toLowerCase()}` : name, cue.street, cue.icon, dist);
   $('navInfo').textContent = `Faltam ${showMetres(roundMetres(left))}, cerca de ${showTime(duration * left / total)} sem trânsito.`;
 }
@@ -1020,6 +1149,7 @@ function addFix(t, c, time) {
   const last = t.last;
   if (last && time <= last.time) return;
   t.now = fix.speed ?? 0;
+  if (!nav) showSpeed(t.now);
   t.end = time;
   t.last = fix;
   if (!last) return;
@@ -1178,7 +1308,7 @@ $('connect').onclick = async () => {
     setState(isSecureContext ? 'Navegador sem Web Bluetooth: use o Chrome no Android ou no PC, ou o Bluefy no iPhone' : 'Abra por localhost ou HTTPS: o Bluetooth exige isso', 'error');
     return;
   }
-  log(`página v10; busca ${$('all').checked ? 'sem filtro' : 'por Kawasaki'}; ${navigator.userAgent}`);
+  log(`página v11; busca ${$('all').checked ? 'sem filtro' : 'por Kawasaki'}; ${navigator.userAgent}`);
   try {
     const device = await navigator.bluetooth.requestDevice($('all').checked
       ? { acceptAllDevices: true, optionalServices: [SERVICE] }
@@ -1208,7 +1338,7 @@ async function findKnown() {
   $('again').hidden = !known;
 }
 findKnown();
-$('again').onclick = () => { if (known && !link) { log('página v10; reconexão direta'); open(known, false); } };
+$('again').onclick = () => { if (known && !link) { log('página v11; reconexão direta'); open(known, false); } };
 // Release the motorcycle when the page is reloaded or closed; otherwise it can stay held and vanish from scans.
 window.addEventListener('pagehide', () => {
   bike = null;
@@ -1303,6 +1433,14 @@ $('north').onclick = () => {
   if (map && !(nav && following)) map.easeTo({ bearing: 0, pitch: 0, duration: 300 });
 };
 $('overview').onclick = () => { following = false; syncMapKeys(); showAllRoutes(); };
+$('theme').onclick = () => {
+  themeMode = { auto: 'day', day: 'night', night: 'auto' }[themeMode] || 'auto';
+  try { localStorage.setItem('theme', themeMode); } catch (e) { /* private mode */ }
+  applyTheme();
+};
+applyTheme();
+setInterval(applyTheme, 60000);
+setInterval(drawSpeed, 1000);
 function expandMap(on) {
   document.body.classList.toggle('bigmap', on);
   $('expand').setAttribute('aria-pressed', String(on));
