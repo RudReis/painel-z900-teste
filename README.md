@@ -5,13 +5,14 @@ Chrome no Android ou no PC; no iPhone, o navegador Bluefy. A tela precisa ficar 
 
 - Conexão, seta e distância validadas em uma `Kawasaki-ZR900S` com iPhone e Bluefy.
 - A navegação por GPS só foi testada em simulação. Configure tudo com a moto parada.
-- Não há trânsito, radares nem bloqueios.
+- Só Brasil. Não há trânsito nem bloqueios.
+- Radares e limites vêm do OpenStreetMap: podem faltar ou estar errados. Vale a placa.
 
 O resumo de viagem (velocidade máxima, média, distância) vem do GPS e fica só no navegador, sem coordenadas.
 
-Sua posição e o destino são enviados aos serviços públicos do OpenStreetMap: Nominatim (busca) e OSRM (rota).
+Sua posição e o destino são enviados aos serviços públicos do OpenStreetMap: Nominatim (busca), OSRM (rota) e Valhalla (limites de velocidade ao longo da rota).
 O mapa usa MapLibre GL e OpenFreeMap, que recebe a área exibida.
-Dados © [colaboradores do OpenStreetMap](https://www.openstreetmap.org/copyright).
+Dados © [colaboradores do OpenStreetMap](https://www.openstreetmap.org/copyright), licença ODbL, inclusive `brasil.json` (fronteira e radares), que `node update-brasil.js` refaz.
 
 O protocolo foi portado para JavaScript a partir do [wazeology](https://github.com/agstrc/wazeology) (Apache-2.0).
 Sem vínculo com a Kawasaki, o Waze ou o Google.

@@ -73,6 +73,12 @@
   #speed span { font-size:.75rem; color:var(--dim); }
   main #speed:not([hidden]) + #locate { left:106px; }
   .bigmap #speed { bottom:28px; }
+  #speed.over { background:#c81e14; } #speed.over span { color:#fff; }
+  #limit { position:absolute; left:26px; bottom:110px; width:56px; height:56px; box-sizing:border-box; display:grid; place-items:center; border:6px solid #d9251c; border-radius:50%; background:#fff; color:#111; font:800 1.25rem/1 var(--wide); }
+  .bigmap #limit { bottom:124px; }
+  #radar { position:absolute; left:10px; top:10px; padding:10px 14px; display:flex; align-items:center; gap:9px; background:#c81e14; color:#fff; font:800 1.05rem/1.1 var(--wide); font-variant-numeric:tabular-nums; }
+  .bigmap #radar { top:105px; }
+  #limit[hidden], #radar[hidden] { display:none; }
   main #locate.away, main #mapKeys button[aria-pressed=true] { background:var(--green); color:#071002; }
   #mapCue { position:absolute; left:10px; right:68px; top:10px; min-height:84px; padding:10px 14px; display:flex; align-items:center; gap:12px; background:#060706; clip-path:var(--cut); }
   #mapCueIcon { width:60px; flex:none; }
@@ -144,6 +150,8 @@
         <button id="theme"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor"/></svg><span id="themeName">AUTO</span></button>
         <button id="overview" aria-label="Ver rota inteira" hidden><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h7a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h7"/></svg></button>
       </div>
+      <div id="radar" role="status" hidden><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v12H3Z"/><circle cx="12" cy="13" r="3.6"/></svg><span id="radarText"></span></div>
+      <div id="limit" aria-label="Limite de velocidade" hidden></div>
       <div id="speed" hidden><strong id="speedNow">–</strong><span>km/h</span></div>
       <button id="locate" aria-label="Centralizar na minha posição"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
     </div>
@@ -154,7 +162,7 @@
       <button id="cancel">Trocar destino</button>
     </div>
     <button id="stop" hidden>Encerrar navegação</button>
-    <p class="small">Sem trânsito, radares ou bloqueios. Obedeça à sinalização. Sua posição e o destino vão para os serviços do OpenStreetMap (Nominatim e OSRM); a área vista no mapa, para o OpenFreeMap. Dados © <a href="https://www.openstreetmap.org/copyright">colaboradores do OpenStreetMap</a>.</p>
+    <p class="small">Só Brasil. Sem trânsito nem bloqueios. Radares e limites podem faltar ou estar errados: vale a placa. Obedeça à sinalização. Sua posição e o destino vão para os serviços do OpenStreetMap (Nominatim, OSRM e Valhalla); a área vista no mapa, para o OpenFreeMap. Dados © <a href="https://www.openstreetmap.org/copyright">colaboradores do OpenStreetMap</a>.</p>
   </section>
 
   <section id="trip" aria-label="Viagem">
@@ -520,17 +528,40 @@ function iconFor(step) {
 // The router says nothing when the road itself bends, which reads as a contradiction if the next turn is the
 // other way. Add a cue for a clear bend, but only at a junction: with no side road there is nothing to choose.
 function bendCues(route, cues, junctions) {
+  // Signed change of direction over 100 m, summed in steps so a hairpin keeps its side.
+  const bendAt = at => {
+    let sum = 0, last = pointAt(route, at - 50).heading;
+    for (let d = -40; d <= 50; d += 10) {
+      const h = pointAt(route, at + d).heading;
+      sum += ((h - last) % 360 + 540) % 360 - 180;
+      last = h;
+    }
+    return sum;
+  };
+  const near = (at, list) => list.some(c => c.at < at + 90 && c.until > at - 60);
+  const make = (at, bend, street, plain) => ({ at, until: at, icon: bend < 0 ? 5 : 6, street, bend, plain, text: `Curva à ${bend < 0 ? 'esquerda' : 'direita'}` });
   const found = [];
   for (const { at, street } of junctions) {
-    if (at < 60 || at > route.total - 90) continue;
-    if (cues.some(c => c.at < at + 90 && c.until > at - 60)) continue;
-    const bend = ((pointAt(route, at + 50).heading - pointAt(route, at - 50).heading) % 360 + 540) % 360 - 180;
-    if (Math.abs(bend) < 45 || Math.abs(bend) > 150) continue;
-    const last = found[found.length - 1];
+    if (at < 60 || at > route.total - 90 || near(at, cues)) continue;
+    const bend = bendAt(at), last = found[found.length - 1];
+    if (Math.abs(bend) < 45) continue;
     if (last && at - last.at < 120 && Math.sign(bend) === Math.sign(last.bend)) continue; // same bend, later side road
-    found.push({ at, until: at, icon: bend < 0 ? 5 : 6, street, bend, text: `Curva à ${bend < 0 ? 'esquerda' : 'direita'}` });
+    found.push(make(at, bend, street, false));
   }
-  return found;
+  // Sharp bends with no side road: a rider reading "left in 1 km" still needs to hear about them.
+  const sharp = [];
+  let best = null;
+  for (let at = 60; at < route.total - 90; at += 10) {
+    const bend = bendAt(at);
+    if (Math.abs(bend) >= 60 && (!best || Math.sign(bend) === Math.sign(best.bend))) {
+      if (!best || Math.abs(bend) > Math.abs(best.bend) + 1) best = { at, bend };
+      continue;
+    }
+    if (best && !near(best.at, cues) && !near(best.at, found)) sharp.push(make(best.at, best.bend, '', true));
+    best = null;
+  }
+  // On a winding road they would never stop, and the road is the only way anyway.
+  return found.concat(sharp.filter(c => sharp.filter(o => Math.abs(o.at - c.at) < 1000).length <= 3));
 }
 
 // Flattens the steps into points and cues, both placed by distance from the start (`at`).
@@ -615,10 +646,133 @@ async function fetchRoutes(from, to, alternatives) {
   throw error;
 }
 
+// ---- Brazil: border and speed cameras, shipped with the page (see update-brasil.js) ----
+const BRAZIL_BOX = [-74.1, -34, -28.5, 5.4]; // west, south, east, north
+let brazil = null;
+const brazilLoaded = fetch('brasil.json').then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+  .then(b => { brazil = b; log(`${b.cameras.length} radares, dados de ${b.date}`); })
+  .catch(e => log(`radares indisponíveis: ${e.message}`));
+function inRing(ring, lon, lat) {
+  let hit = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [x1, y1] = ring[i], [x2, y2] = ring[j];
+    if ((y1 > lat) !== (y2 > lat) && lon < (x2 - x1) * (lat - y1) / (y2 - y1) + x1) hit = !hit;
+  }
+  return hit;
+}
+// The border is simplified, so a point within about 1 km of it counts as inside.
+function inBrazil({ lat, lon }) {
+  const [w, s, e, n] = BRAZIL_BOX;
+  if (lon < w || lon > e || lat < s || lat > n) return false;
+  return !brazil || [[0, 0], [0.01, 0], [-0.01, 0], [0, 0.01], [0, -0.01]].some(([x, y]) => brazil.border.some(r => inRing(r, lon + x, lat + y)));
+}
+
+// Cameras on the route's own road, as { at, limit }, in riding order.
+function camerasOn(route) {
+  if (!brazil) return [];
+  const CELL = 500, cells = new Set(), found = []; // cells of 1/500 degree, about 200 m
+  for (let at = 0; at <= route.total; at += 100) {
+    const p = pointAt(route, at), y = Math.floor(p.lat * CELL), x = Math.floor(p.lon * CELL);
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) cells.add(`${y + i},${x + j}`);
+  }
+  for (const [lat, lon, limit, facing] of brazil.cameras) {
+    if (!cells.has(`${Math.floor(lat * CELL)},${Math.floor(lon * CELL)}`)) continue;
+    const hit = matchRoute(route, { lat, lon, speed: 0, heading: null }, 0, Infinity);
+    if (hit.off > 20) continue;
+    // Mappers disagree on which way the bearing points, so it only rules out crossing roads.
+    if (facing >= 0) {
+      const d = angleDiff(facing, pointAt(route, hit.at).heading);
+      if (Math.min(d, 180 - d) > 50) continue;
+    }
+    found.push({ at: hit.at, limit });
+  }
+  found.sort((a, b) => a.at - b.at);
+  const merged = [];
+  for (const c of found) {
+    const last = merged[merged.length - 1];
+    if (last && c.at - last.at <= 40 && (!c.limit || !last.limit || c.limit === last.limit)) last.limit = last.limit || c.limit; // mapped twice
+    else merged.push(c);
+  }
+  return merged;
+}
+
+// Posted limits along the route, as { from, to, limit }, from OpenStreetMap through Valhalla.
+async function loadLimits(me) {
+  const route = me.route, spans = [];
+  route.limits = spans;
+  const stale = () => nav !== me || me.route !== route;
+  try {
+    for (let start = 0; start < route.points.length - 1;) {
+      let end = start + 1;
+      while (end < route.points.length - 1 && end - start < 4000 && route.points[end].at - route.points[start].at < 60000) end++;
+      const shape = route.points.slice(start, end + 1).map(p => ({ lat: +p.lat.toFixed(6), lon: +p.lon.toFixed(6) }));
+      const r = await fetch('https://valhalla1.openstreetmap.de/trace_attributes', { method: 'POST', signal: AbortSignal.timeout(25000),
+        body: JSON.stringify({ shape, costing: 'auto', shape_match: 'map_snap',
+          filters: { action: 'include', attributes: ['edge.speed_limit', 'edge.length', 'edge.begin_shape_index', 'edge.end_shape_index', 'shape'] } }) });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const { edges, shape: line } = await r.json();
+      if (stale()) return;
+      const path = decodeLine(line);
+      let at = route.points[start].at;
+      for (const e of edges) {
+        const reach = e.length * 1000, middle = path[(e.begin_shape_index + e.end_shape_index) >> 1], tail = path[e.end_shape_index];
+        const still = { speed: 0, heading: null };
+        const to = matchRoute(route, { ...tail, ...still }, Math.max(0, at - 20), at + reach * 1.5 + 60);
+        if (to.off > 25) continue; // the matcher took another road here
+        const ok = matchRoute(route, { ...middle, ...still }, Math.max(0, at - 20), at + reach * 1.5 + 60).off <= 25;
+        const last = spans[spans.length - 1];
+        if (ok && e.speed_limit > 0 && e.speed_limit <= 120 && to.at > at) {
+          if (last && last.limit === e.speed_limit && at - last.to < 1) last.to = to.at;
+          else spans.push({ from: at, to: to.at, limit: e.speed_limit });
+        }
+        at = Math.max(at, to.at);
+      }
+      start = end;
+      if (start < route.points.length - 1) await sleep(1100); // shared public server
+      if (stale()) return;
+    }
+    log(`limites: ${Math.round(100 * spans.reduce((n, x) => n + x.to - x.from, 0) / route.total)}% da rota`);
+  } catch (e) { log(`limites indisponíveis: ${e.message}`); }
+}
+function decodeLine(text) {
+  const out = [];
+  let i = 0, lat = 0, lon = 0;
+  const next = () => {
+    let shift = 0, value = 0, byte;
+    do { byte = text.charCodeAt(i++) - 63; value |= (byte & 31) << shift; shift += 5; } while (byte >= 32);
+    return value & 1 ? ~(value >> 1) : value >> 1;
+  };
+  while (i < text.length) { lat += next(); lon += next(); out.push({ lat: lat / 1e6, lon: lon / 1e6 }); }
+  return out;
+}
+
+// Cameras and limits belong to a route, so they are looked up again after a reroute.
+function prepareRoute(me) {
+  const route = me.route;
+  route.cameras = [];
+  brazilLoaded.then(() => { if (nav === me && me.route === route) { route.cameras = camerasOn(route); log(`${route.cameras.length} radares na rota`); } });
+  loadLimits(me);
+}
+function showRoad(me) {
+  const { cameras = [], limits = [] } = me.route, at = me.progress;
+  const camera = cameras.find(c => c.at > at - 15 && c.at - at < Math.max(400, me.speed * 20));
+  const span = limits.find(x => x.from <= at && x.to > at);
+  const limit = camera && camera.at - at < 150 && camera.limit || (span ? span.limit : 0);
+  $('limit').hidden = !limit;
+  $('limit').textContent = limit || '';
+  $('speed').classList.toggle('over', !!limit && kmh(me.speed) > limit);
+  $('radar').hidden = !camera;
+  if (camera) $('radarText').textContent = `Radar${camera.limit ? ` ${camera.limit}` : ''} · ${showMetres(roundMetres(Math.max(0, camera.at - at)))}`;
+}
+function hideRoad() {
+  $('limit').hidden = $('radar').hidden = true;
+  $('speed').classList.remove('over');
+}
+
 async function searchPlaces(text, near) {
   const coords = text.match(/^\s*(-?\d{1,2}\.\d+)\s*[,; ]\s*(-?\d{1,3}\.\d+)\s*$/);
   if (coords) return [{ lat: +coords[1], lon: +coords[2], name: `${coords[1]}, ${coords[2]}` }];
-  const q = new URLSearchParams({ format: 'jsonv2', limit: 6, 'accept-language': 'pt-BR', q: text });
+  const q = new URLSearchParams({ format: 'jsonv2', limit: 6, countrycodes: 'br', 'accept-language': 'pt-BR', q: text });
   // Prefers, but does not require, places within roughly 50 km.
   if (near) q.set('viewbox', [near.lon - 0.5, near.lat + 0.5, near.lon + 0.5, near.lat - 0.5].map(x => x.toFixed(2)).join());
   const found = await getJson(`https://nominatim.openstreetmap.org/search?${q}`);
@@ -677,7 +831,7 @@ function mapStyle(theme) {
   const picked = ['get', 'picked'], notPicked = ['!', picked];
   return { version: 8, glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
     sources: { osm: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' }, routes: { type: 'geojson', data: NO_LINES },
-      near: { type: 'geojson', data: NO_LINES }, turn: { type: 'geojson', data: NO_LINES } },
+      near: { type: 'geojson', data: NO_LINES }, cameras: { type: 'geojson', data: NO_LINES }, abroad: { type: 'geojson', data: NO_LINES }, turn: { type: 'geojson', data: NO_LINES } },
     layers: [
       { id: 'land', type: 'background', paint: { 'background-color': c.land } },
       fill('nature', 'landcover', c.green, ['match', ['get', 'class'], ['grass', 'wood'], true, false]),
@@ -700,6 +854,8 @@ function mapStyle(theme) {
         paint: { 'icon-color': c.turn } },
       { id: 'fuel', type: 'circle', ...src, 'source-layer': 'poi', minzoom: 14, filter: ['==', ['get', 'class'], 'fuel'],
         paint: { 'circle-radius': 6, 'circle-color': c.fuel, 'circle-stroke-color': c.halo, 'circle-stroke-width': 2 } },
+      { id: 'camera', type: 'circle', source: 'cameras', minzoom: 12, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 4, 15, 12],
+        'circle-color': '#ffffff', 'circle-stroke-color': '#d9251c', 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 12, 2, 15, 4] } },
       { id: 'street-name', type: 'symbol', ...src, 'source-layer': 'transportation_name', minzoom: 13, filter: ['!=', ['get', 'class'], 'path'],
         layout: { 'symbol-placement': 'line', 'symbol-spacing': 320, 'text-field': name, 'text-font': ['Noto Sans Bold'], 'text-size': ['interpolate', ['linear'], ['zoom'], 13, 11, 17, 15] }, paint: text() },
       { id: 'fuel-name', type: 'symbol', ...src, 'source-layer': 'poi', minzoom: 15, filter: ['==', ['get', 'class'], 'fuel'],
@@ -709,7 +865,11 @@ function mapStyle(theme) {
       { id: 'town', type: 'symbol', ...src, 'source-layer': 'place', minzoom: 5, maxzoom: 14, filter: ['match', ['get', 'class'], ['city', 'town', 'village'], true, false],
         layout: { 'text-field': name, 'text-font': ['Noto Sans Bold'], 'text-size': ['match', ['get', 'class'], 'city', 17, 14], 'symbol-sort-key': ['coalesce', ['get', 'rank'], 99] }, paint: text() },
       { id: 'state', type: 'symbol', ...src, 'source-layer': 'place', maxzoom: 6, filter: ['match', ['get', 'class'], ['country', 'state'], true, false],
-        layout: { 'text-field': name, 'text-font': ['Noto Sans Regular'], 'text-size': 13 }, paint: text() }] };
+        layout: { 'text-field': name, 'text-font': ['Noto Sans Regular'], 'text-size': 12, 'text-max-width': 5 }, paint: text() },
+      { id: 'camera-limit', type: 'symbol', source: 'cameras', minzoom: 14.5, layout: { 'text-field': ['case', ['>', ['get', 'limit'], 0], ['to-string', ['get', 'limit']], '?'],
+        'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-allow-overlap': true }, paint: { 'text-color': '#111111' } },
+      // Covers the neighbours from afar; up close the simplified border could hide a Brazilian street.
+      { id: 'abroad', type: 'fill', source: 'abroad', maxzoom: 11, paint: { 'fill-color': c.water, 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 9, 1, 11, 0] } }] };
 }
 
 // One white-on-clear arrow pointing up; the style colours it.
@@ -765,12 +925,17 @@ function initMap() {
   try {
     theme = wantedTheme();
     map = new maplibregl.Map({ container: 'map', style: mapStyle(theme), maxPitch: 60,
-      center: [-50, -15], zoom: 3, attributionControl: { compact: true } });
+      center: [-53, -15], zoom: 2.6, minZoom: 2.5, renderWorldCopies: false, maxBounds: [[-84, -42], [-24, 14]], attributionControl: { compact: true } });
   } catch (e) { $('mapBox').hidden = true; map = null; log(`mapa indisponível: ${e.message}`); return; }
   map.on('styleimagemissing', e => { if (e.id === 'arrow' && !map.hasImage('arrow')) map.addImage('arrow', arrowImage(), { sdf: true, pixelRatio: 2 }); });
   map.on('load', () => {
     document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
     mapReady = true;
+    brazilLoaded.then(() => {
+      if (!brazil) return;
+      map.getSource('cameras').setData({ type: 'FeatureCollection', features: brazil.cameras.map(([lat, lon, limit]) => ({ type: 'Feature', properties: { limit }, geometry: { type: 'Point', coordinates: [lon, lat] } })) });
+      map.getSource('abroad').setData({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[[-120, -70], [20, -70], [20, 50], [-120, 50], [-120, -70]], ...brazil.border] } });
+    });
     applyTheme();
     drawRoutes();
   });
@@ -1014,6 +1179,7 @@ function startNav(simulated) {
   log(`navegação iniciada${simulated ? ' (simulação)' : ''}: ${showMetres(roundMetres(me.route.total))}`);
   keepAwake();
   cam = null;
+  prepareRoute(me);
   animate(me);
   if (!simulated && !trip) startTrip(true);
   if (simulated) {
@@ -1035,6 +1201,7 @@ function startNav(simulated) {
     if (nav === me && me.speed > 1 && Date.now() - me.lastFix > GPS_STALE_MS) {
       navSend(me, clearFrame());
       showCue('', 'Sem sinal de GPS');
+      hideRoad();
     }
   }, 2000);
 }
@@ -1043,6 +1210,7 @@ function stopNav(info, lastFrame = clearFrame()) {
   const me = nav;
   if (!me) return;
   nav = null;
+  hideRoad();
   clearInterval(me.timer);
   if (me.watch !== null) navigator.geolocation.clearWatch(me.watch);
   if (link) link.navKey = null;
@@ -1073,6 +1241,7 @@ function onFix(me, fix) {
   }
   if (hit.off > limit) {
     setPose(me, fix, false);
+    hideRoad();
     if (++me.off >= OFF_ROUTE_FIXES) reroute(me, fix);
     return;
   }
@@ -1082,6 +1251,7 @@ function onFix(me, fix) {
   // Ignore small backward jitter so a finished turn does not come back.
   if (hit.at > me.progress || me.progress - hit.at > 30) me.progress = hit.at;
   setPose(me, fix, true);
+  showRoad(me);
   render(me);
 }
 
@@ -1116,6 +1286,7 @@ async function reroute(me, fix) {
     const [route] = await fetchRoutes(fix, me.dest, false);
     if (nav !== me || !me.lost) return; // stopped, or back on the old route meanwhile
     Object.assign(me, { route, progress: 0, joined: false, off: 0, lost: false, retryMs: 10000 });
+    prepareRoute(me);
     setPose(me, fix, true);
     drawRoutes();
     log('rota recalculada');
@@ -1308,7 +1479,7 @@ $('connect').onclick = async () => {
     setState(isSecureContext ? 'Navegador sem Web Bluetooth: use o Chrome no Android ou no PC, ou o Bluefy no iPhone' : 'Abra por localhost ou HTTPS: o Bluetooth exige isso', 'error');
     return;
   }
-  log(`página v11; busca ${$('all').checked ? 'sem filtro' : 'por Kawasaki'}; ${navigator.userAgent}`);
+  log(`página v12; busca ${$('all').checked ? 'sem filtro' : 'por Kawasaki'}; ${navigator.userAgent}`);
   try {
     const device = await navigator.bluetooth.requestDevice($('all').checked
       ? { acceptAllDevices: true, optionalServices: [SERVICE] }
@@ -1338,7 +1509,7 @@ async function findKnown() {
   $('again').hidden = !known;
 }
 findKnown();
-$('again').onclick = () => { if (known && !link) { log('página v11; reconexão direta'); open(known, false); } };
+$('again').onclick = () => { if (known && !link) { log('página v12; reconexão direta'); open(known, false); } };
 // Release the motorcycle when the page is reloaded or closed; otherwise it can stay held and vanish from scans.
 window.addEventListener('pagehide', () => {
   bike = null;
@@ -1386,6 +1557,7 @@ $('searchForm').onsubmit = async event => {
 };
 let choosing = 0;
 async function choose(dest) {
+  if (!inBrazil(dest)) { $('navInfo').textContent = 'Só destinos no Brasil.'; return; }
   const turn = ++choosing;
   const buttons = [...$('results').children];
   buttons.forEach(b => { b.disabled = true; });
