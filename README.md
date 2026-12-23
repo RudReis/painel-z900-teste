@@ -8,6 +8,7 @@ Chrome no Android ou no PC; no iPhone, o navegador Bluefy. A tela precisa ficar 
 - Não há trânsito, radares nem bloqueios.
 
 Sua posição e o destino são enviados aos serviços públicos do OpenStreetMap: Nominatim (busca) e OSRM (rota).
+O mapa usa MapLibre GL e OpenFreeMap, que recebe a área exibida.
 Dados © [colaboradores do OpenStreetMap](https://www.openstreetmap.org/copyright).
 
 O protocolo foi portado para JavaScript a partir do [wazeology](https://github.com/agstrc/wazeology) (Apache-2.0).
