@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Teste do painel Z900</title>
+<style>
+  :root { color-scheme: dark; --bg:#101311; --card:#1a1f1b; --line:#343c36; --text:#eef2ee; --dim:#a3aea5; --green:#6fdc3c; --red:#ff7b6b; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.45 system-ui,sans-serif; }
+  main { max-width:560px; margin:auto; padding:20px 16px 40px; display:grid; gap:16px; }
+  h1 { font-size:1.4rem; margin:0; }
+  p { margin:0; color:var(--dim); }
+  section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; display:grid; gap:12px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; }
+  .row > * { flex:1 1 120px; min-width:0; }
+  button, select, input[type=number] { font:inherit; min-height:46px; border-radius:8px; border:1px solid var(--line); background:#252c27; color:var(--text); padding:8px 12px; width:100%; }
+  button { cursor:pointer; }
+  button.main { background:var(--green); border-color:var(--green); color:#0c1a05; font-weight:650; }
+  button:disabled { opacity:.45; cursor:default; }
+  :focus-visible { outline:2px solid var(--green); outline-offset:2px; }
+  label { display:grid; gap:4px; color:var(--dim); font-size:.9rem; }
+  label.check { display:flex; align-items:center; gap:8px; }
+  #state { font-weight:650; color:var(--text); }
+  #state.ready { color:var(--green); }
+  #state.error { color:var(--red); }
+  #hex { font:13px/1.5 ui-monospace,Consolas,monospace; overflow-wrap:anywhere; }
+  #log { margin:0; height:260px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.5 ui-monospace,Consolas,monospace; color:var(--dim); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Teste do painel Z900</h1>
+    <p>Use só com a moto parada. Feche o Rideology e o Wazeology antes de conectar.</p>
+  </header>
+
+  <section aria-label="Conexão">
+    <div id="state" role="status">Desconectado</div>
+    <div class="row">
+      <button id="connect" class="main">Conectar moto</button>
+      <button id="simulate">Simular painel</button>
+      <button id="disconnect" disabled>Desconectar</button>
+    </div>
+    <label class="check"><input type="checkbox" id="all"> Mostrar todos os aparelhos Bluetooth (se a moto não aparecer)</label>
+  </section>
+
+  <section aria-label="Comando de navegação">
+    <label>Ícone <select id="turn"></select></label>
+    <div class="row">
+      <button id="prev">Ícone anterior</button>
+      <button id="next">Próximo ícone</button>
+    </div>
+    <div class="row">
+      <label>Distância <input id="distance" type="number" min="0" max="16777215" step="10" value="300" inputmode="numeric"></label>
+      <label>Unidade
+        <select id="unit">
+          <option value="1">metros</option><option value="0">km</option><option value="2">milhas</option>
+          <option value="3">pés</option><option value="4">jardas</option>
+        </select>
+      </label>
+    </div>
+    <button id="send" class="main" disabled>Enviar ao painel</button>
+    <div class="row">
+      <button id="demo" disabled>Contagem 500 a 0 m</button>
+      <button id="clear" disabled>Limpar painel</button>
+    </div>
+    <div id="hex" aria-label="Bytes do comando"></div>
+  </section>
+
+  <section aria-label="Registro">
+    <pre id="log" tabindex="0"></pre>
+    <button id="copy">Copiar registro</button>
+  </section>
+</main>
+
+<script>
+'use strict';
+// Protocol ported from github.com/agstrc/wazeology (Apache-2.0): Frames.java, Kawasaki.java, BleClient.java.
+const SERVICE = '92faec07-c075-4b7c-a6c2-bbd1d1a150f5';
+const CONTROL = 'acf1b15c-10f9-4942-a32d-f9e019b95402';
+const NOTIFY = ['3aabbb34-eac0-40f5-9d50-3a1ee6787136', '02fad1bd-358e-441c-b296-fe874af38a7e', '5e119eba-35a7-4463-a7af-7fa40a302350'];
+const ADVERTISED = ['c5664e44-d60b-4342-8b7b-35bd6ae28e3f', '4fbb7609-f50a-40c6-89a9-9be7ea880e95', '99eb13ac-42c9-4745-8b76-c30141401ce5'];
+const OP = { ACK: 0x20, MODEL: 0x03, CAPS: 0x1A, METER: 0x13, NAV: 0x14, NAME: 0x0B };
+const FLAG = { NAVIGATING: 0, NONE: 3 };
+const RESPONSE_MS = 3250, GAP_MS = 50, TICK_MS = 5000, ATTEMPTS = 3;
+
+const TURNS = ['Reto', 'Esquerda', 'Direita', 'Esquerda fechada', 'Direita fechada', 'Leve à esquerda', 'Leve à direita',
+  'Retorno à esquerda', 'Retorno à direita', 'Bifurcação à esquerda', 'Bifurcação à direita', 'Bifurcação ao meio',
+  'Entrada de via à esquerda', 'Entrada de via à direita', 'Saída de via à esquerda', 'Saída de via à direita',
+  'Convergir à esquerda', 'Convergir à direita'];
+for (let i = 1; i <= 12; i++) TURNS.push(`Rotatória horária, saída ${i}`);
+for (let i = 1; i <= 12; i++) TURNS.push(`Rotatória anti-horária, saída ${i}`);
+TURNS.push('Partida', 'Destino');
+for (let i = 1; i <= 12; i++) TURNS.push(`Parada ${i}`);
+
+// ---- frames ----
+const hex = b => Array.from(b, x => x.toString(16).padStart(2, '0').toUpperCase()).join(' ');
+const request = (op, arg = 0) => Uint8Array.of(op, 0, arg);
+function filled(size, ...head) { const f = new Uint8Array(size).fill(0xFF); f.set(head); return f; }
+
+function turnByTurn(flag, turn, unit, distance) {
+  const f = filled(35, OP.NAV, 0x08, 0x00, 0xFF, 0xFF, 0x05, 0x70);
+  f[7] = flag << 4;
+  f[13] = (unit & 0x0F) << 4;
+  f.set([0x05, 0x71, turn, distance >> 16, distance >> 8, distance], 15);
+  return f;
+}
+const clearFrame = () => turnByTurn(FLAG.NONE, 0xFF, 15, 0);
+
+function meterIndication(battery) {
+  const f = filled(15, OP.METER, 0x0C, 0x00, 0xFF, 0xFF, 0x05, 0x00);
+  f[7] = (battery << 4) | 0x0F;
+  f[8] = 0x30;
+  return f;
+}
+function batteryNibble(pct, charging) {
+  if (charging) return 7;
+  if (pct <= 0) return 15;
+  return pct <= 10 ? 0 : pct <= 30 ? 1 : pct <= 70 ? 2 : 3;
+}
+function phoneName(text) {
+  const name = new TextEncoder().encode(text).slice(0, 24);
+  const f = new Uint8Array(35);
+  f.set([OP.NAME, 0x20, 0, 0xFF, 0xFF]);
+  for (let b = 0; b * 8 < name.length; b++) f.set([0x05, b + 1, ...name.slice(b * 8, b * 8 + 8)], 5 + b * 10);
+  return f;
+}
+function initSequence(name) {
+  const service = filled(45, 0x1E, 0x2A, 0x01, 0xFF, 0xFF, 0x05, 0x0C, 0x00);
+  service.set([0x05, 0x0D, 0x00], 15);
+  service.set([0x05, 0x0E, 0x00], 25);
+  return [request(0x03), request(0x40), request(0x1A), request(0x1D), request(0x47), phoneName(name), request(0x41),
+    filled(15, 0x1B, 0x0C, 0x00, 0xFF, 0xFF, 0x05, 0x0A, 0x00),
+    filled(45, 0x48, 0x2A, 0x00, 0xFF, 0xFF, 0x05, 0x09, 0x00),
+    service,
+    Uint8Array.of(0x08, 0x0C, 0x00, 0xFF, 0xFF, 0x0A, 0x08, 0x01, 0x78, 0x03, 0xE8, 0x00, 0xC8, 0x00, 0x64),
+    request(0x45), request(0x42, 1)];
+}
+function isResponseTo(op, v) {
+  if (!v.length) return false;
+  if (v[0] === op) return true;
+  return v[0] === OP.ACK && (op === OP.NAME || (v.length > 3 && v[3] === op));
+}
+function parseCapabilities(v) {
+  if (v.length < 14) return null;
+  const meterOff = (v[11] & 0x0F) === 15 && (v[12] & 0x0F) === 15 && (v[13] & 0xF0) === 0xF0;
+  return { nav: (v[12] >> 4) !== 15, meter: !meterOff };
+}
+
+// ---- UI helpers ----
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const lines = [];
+function log(text) {
+  lines.push(`${new Date().toLocaleTimeString('pt-BR')} ${text}`);
+  if (lines.length > 1000) lines.shift();
+  $('log').textContent = lines.join('\n');
+  $('log').scrollTop = $('log').scrollHeight;
+}
+function setState(text, kind = '') {
+  $('state').textContent = text;
+  $('state').className = kind;
+  const idle = !link, ready = !!link && link.ready;
+  $('connect').disabled = $('simulate').disabled = !idle;
+  $('disconnect').disabled = idle;
+  for (const id of ['send', 'demo', 'clear']) $(id).disabled = !ready;
+}
+
+// ---- link: one object per connection; `link !== me` marks an old one as stale ----
+let link = null;
+let demoRun = 0;
+
+async function open(device, simulated) {
+  const me = link = { device, simulated, ready: false, control: null, caps: null, waiter: null,
+    queue: [], busy: false, lastNav: null, timer: 0, dropped: false };
+  device.addEventListener('gattserverdisconnected', () => {
+    me.dropped = true;
+    if (me.waiter) me.waiter();
+    if (link === me && me.ready) close(me, 'Conexão perdida', 'error');
+  });
+  let error;
+  for (let n = 1; n <= ATTEMPTS && link === me; n++) {
+    try {
+      me.dropped = false;
+      setState('Conectando…');
+      log(`conectando a ${device.name || 'aparelho sem nome'} (tentativa ${n})`);
+      const server = await device.gatt.connect();
+      const service = await server.getPrimaryService(SERVICE);
+      me.control = await service.getCharacteristic(CONTROL);
+      setState('Pareando: se aparecer um código no painel, digite aqui no aparelho');
+      let active = 0;
+      for (const uuid of NOTIFY) {
+        let ch;
+        try { ch = await service.getCharacteristic(uuid); } catch (e) {
+          if (e.name !== 'NotFoundError') throw e;
+          log(`canal ${uuid.slice(0, 8)} ausente, pulando`);
+          continue;
+        }
+        ch.addEventListener('characteristicvaluechanged', me['on' + uuid] ||= e => receive(me, e.target.value));
+        await ch.startNotifications();
+        active++;
+      }
+      if (!active) throw new Error('nenhum canal de resposta disponível');
+      if (link !== me) return;
+      setState('Iniciando painel…');
+      let answered = 0;
+      for (const f of initSequence('Teste Web')) {
+        if (await exchange(me, f)) answered++;
+        if (link !== me) return;
+        if (me.dropped) throw new Error('conexão caiu durante a inicialização');
+      }
+      if (!answered) throw new Error('painel não respondeu a nenhum comando');
+      me.ready = true;
+      log(`pronto: ${answered} de 13 comandos respondidos`);
+      if (me.caps && !me.caps.nav) log('AVISO: painel informou que não suporta navegação');
+      setState(simulated ? 'Pronto (simulação)' : 'Pronto', 'ready');
+      keepAwake();
+      tick(me);
+      return;
+    } catch (e) {
+      error = e;
+      log(`falhou: ${e.name}: ${e.message}`);
+      if (e.name === 'NotFoundError') break; // not a compatible cluster; retrying will not help
+      if (n < ATTEMPTS) await sleep(2000);
+    }
+  }
+  if (link === me) close(me, error.name === 'NotFoundError' ? 'Este aparelho não é um painel compatível' : 'Não foi possível conectar', 'error');
+}
+
+function close(me, text, kind) {
+  if (link === me) link = null;
+  me.ready = false;
+  demoRun++;
+  clearTimeout(me.timer);
+  me.queue.length = 0;
+  if (me.waiter) me.waiter();
+  try { me.device.gatt.disconnect(); } catch (e) { /* already closed */ }
+  log(text.toLowerCase());
+  setState(text, kind);
+}
+
+function receive(me, view) {
+  if (link !== me) return;
+  const v = new Uint8Array(view.buffer, view.byteOffset, view.byteLength).slice();
+  log(`RX ${hex(v)}`);
+  if (v[0] === OP.CAPS && (me.caps = parseCapabilities(v))) {
+    log(`navegação: ${me.caps.nav ? 'sim' : 'não'}; indicador do celular: ${me.caps.meter ? 'sim' : 'não'}`);
+  }
+  if (me.waiter && isResponseTo(me.waiter.op, v)) me.waiter(true);
+}
+
+// Writes one frame and waits for its reply. Resolves false on timeout, write failure or disconnect.
+async function exchange(me, frame) {
+  await sleep(GAP_MS);
+  if (link !== me || me.dropped) return false;
+  let timer;
+  const reply = new Promise(resolve => {
+    me.waiter = (ok = false) => resolve(ok);
+    me.waiter.op = frame[0];
+  });
+  try {
+    log(`TX ${hex(frame)}`);
+    // Some iOS Web Bluetooth browsers only have the older writeValue.
+    if (me.control.writeValueWithResponse) await me.control.writeValueWithResponse(frame);
+    else await me.control.writeValue(frame);
+    timer = setTimeout(me.waiter, RESPONSE_MS, false);
+    const ok = await reply;
+    if (!ok && link === me) log(`sem resposta ao comando 0x${frame[0].toString(16)}`);
+    return ok;
+  } catch (e) {
+    log(`envio falhou: ${e.message}`);
+    return false;
+  } finally {
+    clearTimeout(timer);
+    me.waiter = null;
+  }
+}
+
+// One command in flight; a newer frame replaces a queued one of the same type.
+async function enqueue(me, frame) {
+  me.queue = me.queue.filter(f => f[0] !== frame[0]);
+  me.queue.push(frame);
+  if (me.busy) return;
+  me.busy = true;
+  while (me.queue.length && link === me) await exchange(me, me.queue.shift());
+  me.busy = false;
+}
+
+async function tick(me) {
+  let level = 15;
+  try { const b = await navigator.getBattery(); level = batteryNibble(Math.round(b.level * 100), b.charging); } catch (e) { /* unsupported */ }
+  if (link !== me) return;
+  if (!me.caps || me.caps.meter) enqueue(me, meterIndication(level));
+  if (me.lastNav && Date.now() - me.lastNav.at >= TICK_MS) sendNav(me.lastNav.frame);
+  me.timer = setTimeout(tick, TICK_MS, me);
+}
+function sendNav(frame) {
+  if (!link || !link.ready) return;
+  link.lastNav = { frame, at: Date.now() };
+  enqueue(link, frame);
+}
+async function keepAwake() { try { await navigator.wakeLock.request('screen'); } catch (e) { /* optional */ } }
+
+// ---- simulated cluster: same GATT calls, so it exercises the real code path ----
+function fakeDevice() {
+  const dev = new EventTarget(), channels = {};
+  const answer = f => {
+    if (f[0] === OP.CAPS) return Uint8Array.of(OP.CAPS, 0x0C, 0, 0xFF, 0xFF, 5, 1, 0, 0, 0, 0, 0, 0, 0, 0);
+    return Uint8Array.of(OP.ACK, 0, 0, f[0]);
+  };
+  const channel = uuid => channels[uuid] ||= Object.assign(new EventTarget(), {
+    async startNotifications() {},
+    async writeValueWithResponse(f) {
+      const data = answer(f);
+      setTimeout(() => {
+        const out = channel(NOTIFY[0]);
+        out.value = new DataView(data.buffer);
+        out.dispatchEvent(new Event('characteristicvaluechanged'));
+      }, 20);
+    },
+  });
+  const service = { getCharacteristic: async uuid => channel(uuid) };
+  const server = { getPrimaryService: async () => service };
+  dev.name = 'Painel simulado';
+  dev.gatt = { connect: async () => server, disconnect() { dev.dispatchEvent(new Event('gattserverdisconnected')); } };
+  return dev;
+}
+
+// ---- controls ----
+TURNS.forEach((name, id) => $('turn').add(new Option(`${id} · ${name}`, id)));
+$('turn').value = 1;
+
+function currentFrame() {
+  const d = Math.min(0xFFFFFF, Math.max(0, Math.round(Number($('distance').value) || 0)));
+  return turnByTurn(FLAG.NAVIGATING, Number($('turn').value), Number($('unit').value), d);
+}
+const preview = () => { $('hex').textContent = hex(currentFrame()); };
+for (const id of ['turn', 'distance', 'unit']) $(id).addEventListener('input', preview);
+preview();
+
+function step(delta) {
+  demoRun++;
+  $('turn').value = (Number($('turn').value) + delta + TURNS.length) % TURNS.length;
+  preview();
+  sendNav(currentFrame());
+}
+$('prev').onclick = () => step(-1);
+$('next').onclick = () => step(1);
+$('send').onclick = () => { demoRun++; sendNav(currentFrame()); };
+$('clear').onclick = () => { demoRun++; sendNav(clearFrame()); };
+$('demo').onclick = async () => {
+  const run = ++demoRun;
+  $('unit').value = 1;
+  for (let d = 500; d >= 0; d -= 50) {
+    if (run !== demoRun) return;
+    $('distance').value = d;
+    preview();
+    sendNav(currentFrame());
+    await sleep(1000);
+  }
+  if (run === demoRun) sendNav(clearFrame());
+};
+$('connect').onclick = async () => {
+  if (!navigator.bluetooth) {
+    setState(isSecureContext ? 'Navegador sem Web Bluetooth: use o Chrome no Android ou no PC, ou o Bluefy no iPhone' : 'Abra por localhost ou HTTPS: o Bluetooth exige isso', 'error');
+    return;
+  }
+  try {
+    const device = await navigator.bluetooth.requestDevice($('all').checked
+      ? { acceptAllDevices: true, optionalServices: [SERVICE] }
+      : { filters: [...ADVERTISED, SERVICE].map(s => ({ services: [s] })), optionalServices: [SERVICE] });
+    await open(device, false);
+  } catch (e) {
+    log(`${e.name}: ${e.message}`);
+    setState('Nenhuma moto conectada');
+  }
+};
+$('simulate').onclick = () => open(fakeDevice(), true);
+$('disconnect').onclick = async () => {
+  const me = link;
+  if (!me) return;
+  demoRun++;
+  if (me.ready) {
+    setState('Desconectando…');
+    $('disconnect').disabled = true;
+    // Clear the dash first, but never let a silent cluster hold the disconnect for long.
+    sendNav(clearFrame());
+    for (let i = 0; i < 20 && (me.busy || me.queue.length); i++) await sleep(100);
+  }
+  if (link === me) close(me, 'Desconectado');
+};
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText(lines.join('\n')); $('copy').textContent = 'Copiado'; }
+  catch (e) { $('copy').textContent = 'Não foi possível copiar'; }
+  setTimeout(() => { $('copy').textContent = 'Copiar registro'; }, 1500);
+};
+</script>
+</body>
+</html>
