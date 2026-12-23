@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Teste do painel Z900</title>
+<title>Navegação no painel Z900</title>
 <style>
   :root { color-scheme: dark; --bg:#101311; --card:#1a1f1b; --line:#343c36; --text:#eef2ee; --dim:#a3aea5; --green:#6fdc3c; --red:#ff7b6b; }
   * { box-sizing: border-box; }
@@ -14,11 +14,22 @@
   section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; display:grid; gap:12px; }
   .row { display:flex; gap:8px; flex-wrap:wrap; }
   .row > * { flex:1 1 120px; min-width:0; }
-  button, select, input[type=number] { font:inherit; min-height:46px; border-radius:8px; border:1px solid var(--line); background:#252c27; color:var(--text); padding:8px 12px; width:100%; }
+  button, select, input[type=number], input[type=search] { font:inherit; min-height:46px; border-radius:8px; border:1px solid var(--line); background:#252c27; color:var(--text); padding:8px 12px; width:100%; }
   button { cursor:pointer; }
   button.main { background:var(--green); border-color:var(--green); color:#0c1a05; font-weight:650; }
   button:disabled { opacity:.45; cursor:default; }
   :focus-visible { outline:2px solid var(--green); outline-offset:2px; }
+  [hidden] { display:none !important; }
+  a { color:inherit; }
+  summary { cursor:pointer; min-height:44px; display:flex; align-items:center; }
+  details { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:4px 16px; }
+  details > section { border:0; padding:0 0 12px; }
+  .small { font-size:.8rem; }
+  #searchForm input { flex:1 1 100%; }
+  #results { display:grid; gap:8px; }
+  #results button { text-align:left; }
+  #cueDist { font-size:3rem; font-weight:700; line-height:1.1; }
+  #cueText { font-size:1.3rem; font-weight:650; }
   label { display:grid; gap:4px; color:var(--dim); font-size:.9rem; }
   label.check { display:flex; align-items:center; gap:8px; }
   #state { font-weight:650; color:var(--text); }
@@ -31,8 +42,8 @@
 <body>
 <main>
   <header>
-    <h1>Teste do painel Z900</h1>
-    <p>Use só com a moto parada. Feche o Rideology e o Wazeology antes de conectar.</p>
+    <h1>Navegação no painel Z900</h1>
+    <p>Feche o Rideology antes de conectar. Mexa no celular só com a moto parada.</p>
   </header>
 
   <section aria-label="Conexão">
@@ -45,6 +56,29 @@
     <label class="check"><input type="checkbox" id="all"> Mostrar todos os aparelhos Bluetooth (se a moto não aparecer)</label>
   </section>
 
+  <section aria-label="Navegação">
+    <div id="cue" hidden>
+      <div id="cueDist"></div>
+      <div id="cueText"></div>
+      <p id="cueStreet"></p>
+    </div>
+    <p id="navInfo" role="status">Escolha o destino com a moto parada.</p>
+    <form id="searchForm" class="row">
+      <input id="query" type="search" enterkeyhint="search" autocomplete="off" aria-label="Destino" placeholder="Endereço, lugar ou latitude, longitude">
+      <button id="search" class="main">Buscar</button>
+    </form>
+    <div id="results"></div>
+    <div id="ready" class="row" hidden>
+      <button id="start" class="main">Iniciar</button>
+      <button id="rehearse">Simular trajeto</button>
+      <button id="cancel">Trocar destino</button>
+    </div>
+    <button id="stop" hidden>Encerrar navegação</button>
+    <p class="small">Sem trânsito, radares ou bloqueios. Obedeça à sinalização. Sua posição e o destino vão para os serviços do OpenStreetMap (Nominatim e OSRM). Dados © <a href="https://www.openstreetmap.org/copyright">colaboradores do OpenStreetMap</a>.</p>
+  </section>
+
+  <details>
+  <summary>Teste manual de ícones</summary>
   <section aria-label="Comando de navegação">
     <label>Ícone <select id="turn"></select></label>
     <div class="row">
@@ -68,10 +102,15 @@
     <div id="hex" aria-label="Bytes do comando"></div>
   </section>
 
+  </details>
+
+  <details>
+  <summary>Registro</summary>
   <section aria-label="Registro">
     <pre id="log" tabindex="0"></pre>
     <button id="copy">Copiar registro</button>
   </section>
+  </details>
 </main>
 
 <script>
@@ -161,15 +200,20 @@ function log(text) {
 function setState(text, kind = '') {
   $('state').textContent = text;
   $('state').className = kind;
+  refreshButtons();
+}
+function refreshButtons() {
   const idle = !link, ready = !!link && link.ready;
   $('connect').disabled = $('simulate').disabled = !idle;
   $('disconnect').disabled = idle;
-  for (const id of ['send', 'demo', 'clear']) $(id).disabled = !ready;
+  for (const id of ['send', 'demo', 'clear']) $(id).disabled = !ready || !!nav;
+  for (const id of ['prev', 'next']) $(id).disabled = !!nav;
 }
 
 // ---- link: one object per connection; `link !== me` marks an old one as stale ----
 let link = null;
 let demoRun = 0;
+let bike = null; // last device that worked; a running trip reconnects to it after a drop
 
 async function open(device, simulated) {
   const me = link = { device, simulated, ready: false, control: null, caps: null, waiter: null,
@@ -177,7 +221,10 @@ async function open(device, simulated) {
   device.addEventListener('gattserverdisconnected', () => {
     me.dropped = true;
     if (me.waiter) me.waiter();
-    if (link === me && me.ready) close(me, 'Conexão perdida', 'error');
+    if (link === me && me.ready) {
+      close(me, 'Conexão perdida', 'error');
+      reconnect(me);
+    }
   });
   let error;
   for (let n = 1; n <= ATTEMPTS && link === me; n++) {
@@ -186,6 +233,10 @@ async function open(device, simulated) {
       setState('Conectando…');
       log(`conectando a ${device.name || 'aparelho sem nome'} (tentativa ${n})`);
       const server = await device.gatt.connect();
+      if (link !== me) { // cancelled while waiting for the motorcycle
+        if (!link || link.device !== device) device.gatt.disconnect();
+        return;
+      }
       const service = await server.getPrimaryService(SERVICE);
       me.control = await service.getCharacteristic(CONTROL);
       setState('Pareando: se aparecer um código no painel, digite aqui no aparelho');
@@ -212,11 +263,13 @@ async function open(device, simulated) {
       }
       if (!answered) throw new Error('painel não respondeu a nenhum comando');
       me.ready = true;
+      bike = device;
       log(`pronto: ${answered} de 13 comandos respondidos`);
       if (me.caps && !me.caps.nav) log('AVISO: painel informou que não suporta navegação');
       setState(simulated ? 'Pronto (simulação)' : 'Pronto', 'ready');
       keepAwake();
       tick(me);
+      if (nav && nav.frame) navSend(nav, nav.frame);
       return;
     } catch (e) {
       error = e;
@@ -226,6 +279,13 @@ async function open(device, simulated) {
     }
   }
   if (link === me) close(me, error.name === 'NotFoundError' ? 'Este aparelho não é um painel compatível' : 'Não foi possível conectar', 'error');
+  if (!link) reconnect(me);
+}
+
+function reconnect(me) {
+  if (!nav || bike !== me.device) return;
+  setState('Conexão perdida, tentando de novo…', 'error');
+  setTimeout(() => { if (nav && !link && bike === me.device) open(me.device, me.simulated); }, 3000);
 }
 
 function close(me, text, kind) {
@@ -300,7 +360,281 @@ function sendNav(frame) {
   link.lastNav = { frame, at: Date.now() };
   enqueue(link, frame);
 }
-async function keepAwake() { try { await navigator.wakeLock.request('screen'); } catch (e) { /* optional */ } }
+async function keepAwake() {
+  try { await navigator.wakeLock.request('screen'); }
+  catch (e) { log('tela pode apagar sozinha: no iPhone, Ajustes > Tela e Brilho > Bloqueio Automático > Nunca'); }
+}
+// The browser drops the wake lock whenever the page is hidden.
+document.addEventListener('visibilitychange', () => { if (!document.hidden && (nav || link)) keepAwake(); });
+
+// ---- navigation: route geometry ----
+const ROUTERS = ['https://routing.openstreetmap.de/routed-car/route/v1/driving/', 'https://router.project-osrm.org/route/v1/driving/'];
+const RAD = Math.PI / 180, M_PER_DEG = 111320;
+const OFF_ROUTE_M = 35, OFF_ROUTE_FIXES = 4, ARRIVE_M = 25, GPS_STALE_MS = 10000, MAX_ACCURACY_M = 100;
+
+// Flat-earth offset in metres from a to b; exact enough over the few hundred metres it is used for.
+const offset = (a, b) => [(b.lon - a.lon) * M_PER_DEG * Math.cos(a.lat * RAD), (b.lat - a.lat) * M_PER_DEG];
+const metres = (a, b) => Math.hypot(...offset(a, b));
+const angleDiff = (a, b) => Math.abs(((a - b) % 360 + 540) % 360 - 180);
+
+// OSRM maneuver -> cluster icon, or null when the rider has nothing to do.
+function iconFor(step) {
+  const { type, modifier = '', exit } = step.maneuver;
+  const leftTraffic = step.driving_side === 'left';
+  const left = modifier.includes('left');
+  if (type === 'depart' || type === 'notification' || type.startsWith('exit ')) return null;
+  if (type === 'arrive') return 43;
+  if (type === 'roundabout' || type === 'rotary') return (leftTraffic ? 18 : 30) + Math.min(12, Math.max(1, exit || 1)) - 1;
+  if (modifier === 'uturn') return leftTraffic ? 8 : 7;
+  if (type === 'new name' && (!modifier || modifier === 'straight' || modifier.startsWith('slight'))) return null;
+  if (type === 'continue' && (!modifier || modifier === 'straight')) return null;
+  if (!modifier || modifier === 'straight') return type === 'fork' ? 11 : 0;
+  if (type === 'fork') return left ? 9 : 10;
+  if (type === 'on ramp') return left ? 12 : 13;
+  if (type === 'off ramp') return left ? 14 : 15;
+  if (type === 'merge') return left ? 16 : 17;
+  return { left: 1, right: 2, 'sharp left': 3, 'sharp right': 4, 'slight left': 5, 'slight right': 6 }[modifier] ?? 0;
+}
+
+// Flattens the steps into points and cues, both placed by distance from the start (`at`).
+// A roundabout cue stays up until its exit, so the exit number is visible while inside.
+function buildRoute(osrm, snap) {
+  const points = [], cues = [];
+  let at = 0;
+  for (const step of osrm.legs[0].steps) {
+    if (step.maneuver.type.startsWith('exit ') && cues.length) cues[cues.length - 1].until = at;
+    const icon = iconFor(step);
+    if (icon !== null) cues.push({ at, until: at, icon, street: step.name || step.ref || '' });
+    for (const [lon, lat] of step.geometry.coordinates) {
+      const p = { lat, lon }, last = points[points.length - 1];
+      const d = last ? metres(last, p) : 0;
+      if (last && d < 0.05) continue;
+      p.at = at += d;
+      points.push(p);
+    }
+  }
+  if (points.length < 2) throw new Error('você já está no destino');
+  return { points, cues, total: at, duration: osrm.duration, snap };
+}
+
+// Closest place on the route between two distances; going against the route's direction counts as farther.
+function matchRoute(route, fix, from, to) {
+  let best = { off: Infinity, at: 0 };
+  const moving = fix.speed > 3 && fix.heading !== null;
+  for (let i = 1; i < route.points.length; i++) {
+    const a = route.points[i - 1], b = route.points[i];
+    if (b.at < from) continue;
+    if (a.at > to) break;
+    const [px, py] = offset(fix, a), [sx, sy] = offset(a, b);
+    const t = Math.min(1, Math.max(0, -(px * sx + py * sy) / (sx * sx + sy * sy)));
+    let off = Math.hypot(px + t * sx, py + t * sy);
+    if (moving && angleDiff(fix.heading, Math.atan2(sx, sy) / RAD) > 100) off += 50;
+    if (off < best.off) best = { off, at: a.at + t * (b.at - a.at) };
+  }
+  return best;
+}
+
+const roundMetres = m => m < 500 ? Math.round(m / 10) * 10 : m < 1000 ? Math.round(m / 50) * 50 : Math.round(m / 100) * 100;
+const showMetres = m => m < 1000 ? `${m} m` : `${(m / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} km`;
+const showTime = s => { const m = Math.max(1, Math.round(s / 60)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
+
+// ---- navigation: services ----
+async function getJson(url, ms = 15000) {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), ms);
+  try {
+    const r = await fetch(url, { signal: abort.signal });
+    const body = await r.json().catch(() => null);
+    if (!body) throw new Error(`serviço respondeu ${r.status}`);
+    return body;
+  } finally { clearTimeout(timer); }
+}
+
+async function fetchRoute(from, to) {
+  const path = `${from.lon.toFixed(6)},${from.lat.toFixed(6)};${to.lon.toFixed(6)},${to.lat.toFixed(6)}?overview=false&geometries=geojson&steps=true`;
+  // While moving, ask for a route that leaves in the direction of travel.
+  const bearing = from.speed > 3 && from.heading !== null ? `&bearings=${Math.round(from.heading) % 360},60;` : '';
+  let error;
+  for (const router of ROUTERS) {
+    for (const extra of bearing ? [bearing, ''] : ['']) {
+      try {
+        const r = await getJson(router + path + extra);
+        if (r.code === 'Ok') return buildRoute(r.routes[0], r.waypoints[0].distance);
+        error = new Error(r.code === 'NoRoute' ? 'não há rota até esse destino' : `serviço de rota: ${r.code}`);
+      } catch (e) { error = e; break; }
+    }
+  }
+  throw error;
+}
+
+async function searchPlaces(text, near) {
+  const coords = text.match(/^\s*(-?\d{1,2}\.\d+)\s*[,; ]\s*(-?\d{1,3}\.\d+)\s*$/);
+  if (coords) return [{ lat: +coords[1], lon: +coords[2], name: `${coords[1]}, ${coords[2]}` }];
+  const q = new URLSearchParams({ format: 'jsonv2', limit: 6, 'accept-language': 'pt-BR', q: text });
+  // Prefers, but does not require, places within roughly 50 km.
+  if (near) q.set('viewbox', [near.lon - 0.5, near.lat + 0.5, near.lon + 0.5, near.lat - 0.5].map(x => x.toFixed(2)).join());
+  const found = await getJson(`https://nominatim.openstreetmap.org/search?${q}`);
+  if (!Array.isArray(found)) throw new Error('busca indisponível');
+  return found.map(p => ({ lat: +p.lat, lon: +p.lon, name: p.display_name }));
+}
+
+function toFix(pos) {
+  const c = pos.coords;
+  return { lat: c.latitude, lon: c.longitude, accuracy: c.accuracy, speed: c.speed > 0 ? c.speed : 0,
+    heading: c.heading >= 0 && Number.isFinite(c.heading) ? c.heading : null };
+}
+const gpsError = e => e.code === 1 ? 'Localização bloqueada. Libere para o navegador nos Ajustes do aparelho.' : 'Sem sinal de GPS.';
+const position = () => new Promise((ok, fail) => navigator.geolocation.getCurrentPosition(p => ok(toFix(p)), fail,
+  { enableHighAccuracy: true, timeout: 20000, maximumAge: 5000 }));
+
+// ---- navigation: trip ----
+let plan = null; // chosen destination and its route, before starting
+let nav = null;  // running trip; `nav !== me` marks an old one as stale
+
+function navUi(info) {
+  $('searchForm').hidden = $('results').hidden = !!plan || !!nav;
+  $('ready').hidden = !plan || !!nav;
+  $('stop').hidden = !nav;
+  $('cue').hidden = !nav;
+  if (info) $('navInfo').textContent = info;
+  refreshButtons();
+}
+
+function showCue(dist, text, street = '') {
+  $('cueDist').textContent = dist;
+  $('cueText').textContent = text;
+  $('cueStreet').textContent = street;
+}
+
+// Sends only what changed; the link's own 5 s tick repeats the last frame.
+function navSend(me, frame) {
+  me.frame = frame;
+  const key = hex(frame);
+  if (link && link.ready && link.navKey !== key) {
+    link.navKey = key;
+    sendNav(frame);
+  }
+}
+
+function startNav(simulated) {
+  const me = nav = { dest: plan.dest, route: plan.route, progress: 0, joined: false, off: 0, lost: false, routing: false,
+    nextTry: 0, retryMs: 10000, lastFix: Date.now(), speed: 0, frame: null, watch: null, timer: 0, simulated };
+  plan = null;
+  demoRun++;
+  navUi('Aguardando GPS…');
+  showCue('', 'Aguardando GPS…');
+  log(`navegação iniciada${simulated ? ' (simulação)' : ''}: ${showMetres(roundMetres(me.route.total))}`);
+  keepAwake();
+  if (simulated) {
+    let at = 0;
+    const move = () => {
+      if (nav !== me) return;
+      const { points } = me.route;
+      const i = Math.max(1, points.findIndex(p => p.at >= at));
+      const a = points[i - 1], b = points[i], t = Math.min(1, (at - a.at) / (b.at - a.at));
+      const [sx, sy] = offset(a, b);
+      onFix(me, { lat: a.lat + t * (b.lat - a.lat), lon: a.lon + t * (b.lon - a.lon), accuracy: 5, speed: 15,
+        heading: (Math.atan2(sx, sy) / RAD + 360) % 360 });
+      at = Math.min(me.route.total, at + 15);
+    };
+    me.timer = setInterval(move, 1000);
+    move();
+    return;
+  }
+  me.watch = navigator.geolocation.watchPosition(p => onFix(me, toFix(p)), e => {
+    if (nav === me && e.code === 1) stopNav(gpsError(e));
+  }, { enableHighAccuracy: true, maximumAge: 0 });
+  me.timer = setInterval(() => {
+    // A frozen distance is worse than none, but a parked phone may simply have nothing new to report.
+    if (nav === me && me.speed > 1 && Date.now() - me.lastFix > GPS_STALE_MS) {
+      navSend(me, clearFrame());
+      showCue('', 'Sem sinal de GPS');
+    }
+  }, 2000);
+}
+
+function stopNav(info, lastFrame = clearFrame()) {
+  const me = nav;
+  if (!me) return;
+  nav = null;
+  clearInterval(me.timer);
+  if (me.watch !== null) navigator.geolocation.clearWatch(me.watch);
+  if (link) link.navKey = null;
+  sendNav(lastFrame);
+  log(info.toLowerCase());
+  navUi(info);
+}
+
+function onFix(me, fix) {
+  if (nav !== me) return;
+  if (fix.accuracy > MAX_ACCURACY_M) {
+    $('navInfo').textContent = 'GPS impreciso. Ative Localização Precisa para o navegador.';
+    return;
+  }
+  const now = Date.now(), route = me.route;
+  const ahead = 150 + fix.speed * 2 * (now - me.lastFix) / 1000;
+  me.lastFix = now;
+  me.speed = fix.speed;
+  const limit = me.joined ? Math.max(OFF_ROUTE_M, fix.accuracy * 1.2) : route.snap + 60;
+  let hit = matchRoute(route, fix, me.progress - 60, me.progress + ahead);
+  if (hit.off > limit) {
+    // Not nearby: rejoin anywhere on the route (tunnel, shortcut), but only on a close match.
+    const any = matchRoute(route, fix, 0, Infinity);
+    if (any.off < 15) hit = any;
+  }
+  if (hit.off > limit) {
+    if (++me.off >= OFF_ROUTE_FIXES) reroute(me, fix);
+    return;
+  }
+  me.off = 0;
+  me.lost = false;
+  if (hit.off <= OFF_ROUTE_M) me.joined = true;
+  // Ignore small backward jitter so a finished turn does not come back.
+  if (hit.at > me.progress || me.progress - hit.at > 30) me.progress = hit.at;
+  render(me);
+}
+
+function render(me) {
+  const { cues, total, duration } = me.route;
+  const left = total - me.progress;
+  if (me.joined && left < ARRIVE_M) {
+    const keep = link;
+    stopNav('Você chegou ao destino.', turnByTurn(FLAG.NAVIGATING, 43, 1, 0));
+    setTimeout(() => { if (keep && link === keep && !nav) sendNav(clearFrame()); }, 8000);
+    return;
+  }
+  const cue = cues.find(c => c.until + 5 > me.progress) || cues[cues.length - 1];
+  const dist = roundMetres(Math.max(0, cue.at - me.progress));
+  navSend(me, turnByTurn(FLAG.NAVIGATING, cue.icon, 1, dist));
+  showCue(showMetres(dist), TURNS[cue.icon], cue.street);
+  $('navInfo').textContent = `Faltam ${showMetres(roundMetres(left))}, cerca de ${showTime(duration * left / total)} sem trânsito.`;
+}
+
+async function reroute(me, fix) {
+  if (!me.lost) {
+    me.lost = true;
+    log('fora da rota');
+    navSend(me, clearFrame()); // no arrow is safer than one for a road the rider is not on
+    showCue('', 'Fora da rota, recalculando…');
+  }
+  if (me.routing || Date.now() < me.nextTry) return;
+  me.routing = true;
+  try {
+    const route = await fetchRoute(fix, me.dest);
+    if (nav !== me || !me.lost) return; // stopped, or back on the old route meanwhile
+    Object.assign(me, { route, progress: 0, joined: false, off: 0, lost: false, retryMs: 10000 });
+    log('rota recalculada');
+    render(me);
+  } catch (e) {
+    if (nav !== me) return;
+    log(`recalcular falhou: ${e.message}`);
+    if (me.lost) showCue('', 'Fora da rota. Sem resposta do serviço, tentando de novo…');
+    me.retryMs = Math.min(60000, me.retryMs * 2);
+  } finally {
+    me.routing = false;
+    me.nextTry = Date.now() + me.retryMs;
+  }
+}
 
 // ---- simulated cluster: same GATT calls, so it exercises the real code path ----
 function fakeDevice() {
@@ -366,7 +700,7 @@ $('connect').onclick = async () => {
     setState(isSecureContext ? 'Navegador sem Web Bluetooth: use o Chrome no Android ou no PC, ou o Bluefy no iPhone' : 'Abra por localhost ou HTTPS: o Bluetooth exige isso', 'error');
     return;
   }
-  log(`página v2; busca ${$('all').checked ? 'sem filtro' : 'por Kawasaki'}; ${navigator.userAgent}`);
+  log(`página v3; busca ${$('all').checked ? 'sem filtro' : 'por Kawasaki'}; ${navigator.userAgent}`);
   try {
     const device = await navigator.bluetooth.requestDevice($('all').checked
       ? { acceptAllDevices: true, optionalServices: [SERVICE] }
@@ -382,6 +716,7 @@ $('disconnect').onclick = async () => {
   const me = link;
   if (!me) return;
   demoRun++;
+  bike = null;
   if (me.ready) {
     setState('Desconectando…');
     $('disconnect').disabled = true;
@@ -391,6 +726,57 @@ $('disconnect').onclick = async () => {
   }
   if (link === me) close(me, 'Desconectado');
 };
+$('searchForm').onsubmit = async event => {
+  event.preventDefault();
+  const text = $('query').value.trim();
+  if (!text || $('search').disabled) return;
+  $('query').blur();
+  $('search').disabled = true;
+  $('results').replaceChildren();
+  $('navInfo').textContent = 'Buscando…';
+  try {
+    const near = await position().catch(e => { log(gpsError(e).toLowerCase()); return null; });
+    const places = await searchPlaces(text, near);
+    $('navInfo').textContent = places.length ? 'Toque no destino certo.' : 'Nada encontrado. Tente rua, número e cidade.';
+    for (const place of places) {
+      const b = document.createElement('button');
+      b.textContent = place.name;
+      b.onclick = () => choose(place);
+      $('results').append(b);
+    }
+  } catch (e) {
+    log(`busca falhou: ${e.message}`);
+    $('navInfo').textContent = 'A busca não respondeu. Confira a internet e tente de novo.';
+  } finally { $('search').disabled = false; }
+};
+async function choose(dest) {
+  const buttons = [...$('results').children];
+  buttons.forEach(b => { b.disabled = true; });
+  $('navInfo').textContent = 'Calculando rota…';
+  let from;
+  try { from = await position(); } catch (e) {
+    $('navInfo').textContent = gpsError(e);
+    buttons.forEach(b => { b.disabled = false; });
+    return;
+  }
+  try {
+    const route = await fetchRoute(from, dest);
+    plan = { dest, route };
+    navUi(`${dest.name}: ${showMetres(roundMetres(route.total))}, cerca de ${showTime(route.duration)} sem trânsito.`);
+  } catch (e) {
+    log(`rota falhou: ${e.message}`);
+    $('navInfo').textContent = `Não consegui calcular a rota: ${e.message}.`;
+    buttons.forEach(b => { b.disabled = false; });
+  }
+}
+$('start').onclick = () => startNav(false);
+$('rehearse').onclick = () => startNav(true);
+$('cancel').onclick = () => {
+  plan = null;
+  $('results').replaceChildren();
+  navUi('Escolha o destino com a moto parada.');
+};
+$('stop').onclick = () => { $('results').replaceChildren(); stopNav('Navegação encerrada.'); };
 $('copy').onclick = async () => {
   try { await navigator.clipboard.writeText(lines.join('\n')); $('copy').textContent = 'Copiado'; }
   catch (e) { $('copy').textContent = 'Não foi possível copiar'; }

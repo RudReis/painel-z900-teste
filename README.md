@@ -1,7 +1,14 @@
-# Teste do painel Z900
+# Navegação no painel Z900
 
-Página de teste que envia comandos de navegação ao painel TFT de uma Kawasaki por Web Bluetooth.
-Use só com a moto parada. Ainda não validada em uma moto real.
+Página que mostra a próxima curva no painel TFT de uma Kawasaki por Web Bluetooth.
+Chrome no Android ou no PC; no iPhone, o navegador Bluefy. A tela precisa ficar ligada.
+
+- Conexão, seta e distância validadas em uma `Kawasaki-ZR900S` com iPhone e Bluefy.
+- A navegação por GPS só foi testada em simulação. Configure tudo com a moto parada.
+- Não há trânsito, radares nem bloqueios.
+
+Sua posição e o destino são enviados aos serviços públicos do OpenStreetMap: Nominatim (busca) e OSRM (rota).
+Dados © [colaboradores do OpenStreetMap](https://www.openstreetmap.org/copyright).
 
 O protocolo foi portado para JavaScript a partir do [wazeology](https://github.com/agstrc/wazeology) (Apache-2.0).
 Sem vínculo com a Kawasaki, o Waze ou o Google.
