@@ -508,24 +508,47 @@ function iconFor(step) {
   return { left: 1, right: 2, 'sharp left': 3, 'sharp right': 4, 'slight left': 5, 'slight right': 6 }[modifier] ?? 0;
 }
 
+// The router says nothing when the road itself bends, which reads as a contradiction if the next turn is the
+// other way. Add a cue for a clear bend, but only at a junction: with no side road there is nothing to choose.
+function bendCues(route, cues, junctions) {
+  const found = [];
+  for (const { at, street } of junctions) {
+    if (at < 60 || at > route.total - 90) continue;
+    if (cues.some(c => c.at < at + 90 && c.until > at - 60)) continue;
+    const bend = ((pointAt(route, at + 50).heading - pointAt(route, at - 50).heading) % 360 + 540) % 360 - 180;
+    if (Math.abs(bend) < 45 || Math.abs(bend) > 150) continue;
+    const last = found[found.length - 1];
+    if (last && at - last.at < 120 && Math.sign(bend) === Math.sign(last.bend)) continue; // same bend, later side road
+    found.push({ at, until: at, icon: bend < 0 ? 5 : 6, street, bend, text: `Curva à ${bend < 0 ? 'esquerda' : 'direita'}` });
+  }
+  return found;
+}
+
 // Flattens the steps into points and cues, both placed by distance from the start (`at`).
 // A roundabout cue stays up until its exit, so the exit number is visible while inside.
 function buildRoute(osrm, snap) {
-  const points = [], cues = [];
+  const points = [], cues = [], junctions = [];
   let at = 0;
   for (const step of osrm.legs[0].steps) {
     if (step.maneuver.type.startsWith('exit ') && cues.length) cues[cues.length - 1].until = at;
     const icon = iconFor(step);
     if (icon !== null) cues.push({ at, until: at, icon, street: step.name || step.ref || '' });
+    // Places where the rider could legally leave the road the route follows.
+    const choices = new Set((step.intersections || []).filter(x => x.entry.filter(Boolean).length > 1).map(x => x.location.join()));
     for (const [lon, lat] of step.geometry.coordinates) {
       const p = { lat, lon }, last = points[points.length - 1];
       const d = last ? metres(last, p) : 0;
-      if (last && d < 0.05) continue;
-      p.at = at += d;
-      points.push(p);
+      if (!last || d >= 0.05) {
+        p.at = at += d;
+        points.push(p);
+      }
+      if (choices.has(`${lon},${lat}`)) junctions.push({ at, street: step.name || step.ref || '' });
     }
   }
   if (points.length < 2) throw new Error('você já está no destino');
+  const route = { points, total: at };
+  cues.push(...bendCues(route, cues, junctions));
+  cues.sort((a, b) => a.at - b.at);
   // Name the route after the street it spends the most distance on.
   const byName = {};
   for (const { name, distance } of osrm.legs[0].steps) if (name) byName[name] = (byName[name] || 0) + distance;
@@ -946,7 +969,8 @@ function render(me) {
   const cue = cues.find(c => c.until + 5 > me.progress) || cues[cues.length - 1];
   const dist = roundMetres(Math.max(0, cue.at - me.progress));
   navSend(me, turnByTurn(FLAG.NAVIGATING, cue.icon, 1, dist));
-  showCue(showMetres(dist), TURNS[cue.icon], cue.street, cue.icon, dist);
+  const name = cue.text || TURNS[cue.icon];
+  showCue(showMetres(dist), dist >= 500 ? `Siga a via, depois: ${name.toLowerCase()}` : name, cue.street, cue.icon, dist);
   $('navInfo').textContent = `Faltam ${showMetres(roundMetres(left))}, cerca de ${showTime(duration * left / total)} sem trânsito.`;
 }
 
@@ -1154,7 +1178,7 @@ $('connect').onclick = async () => {
     setState(isSecureContext ? 'Navegador sem Web Bluetooth: use o Chrome no Android ou no PC, ou o Bluefy no iPhone' : 'Abra por localhost ou HTTPS: o Bluetooth exige isso', 'error');
     return;
   }
-  log(`página v9; busca ${$('all').checked ? 'sem filtro' : 'por Kawasaki'}; ${navigator.userAgent}`);
+  log(`página v10; busca ${$('all').checked ? 'sem filtro' : 'por Kawasaki'}; ${navigator.userAgent}`);
   try {
     const device = await navigator.bluetooth.requestDevice($('all').checked
       ? { acceptAllDevices: true, optionalServices: [SERVICE] }
@@ -1184,7 +1208,7 @@ async function findKnown() {
   $('again').hidden = !known;
 }
 findKnown();
-$('again').onclick = () => { if (known && !link) { log('página v9; reconexão direta'); open(known, false); } };
+$('again').onclick = () => { if (known && !link) { log('página v10; reconexão direta'); open(known, false); } };
 // Release the motorcycle when the page is reloaded or closed; otherwise it can stay held and vanish from scans.
 window.addEventListener('pagehide', () => {
   bike = null;
