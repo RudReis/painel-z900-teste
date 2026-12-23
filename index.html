@@ -48,6 +48,7 @@
   #results, #routes { display:grid; gap:8px; }
   #results button, #routes button { text-align:left; border-left:5px solid transparent; }
   #routes button[aria-pressed=true] { border-left-color:var(--green); background:#26371b; font-weight:650; }
+  #ring { transition:stroke-dasharray 1s linear; }
   #cue { display:grid; justify-items:center; text-align:center; }
   #gauge { position:relative; width:min(100%,330px); aspect-ratio:33/24; }
   #gauge > svg { position:absolute; inset:0; width:100%; height:100%; }
@@ -607,7 +608,8 @@ let map = null, mapReady = false, following = true, northUp = false, userZoom = 
 const lonLat = p => [p.lon, p.lat];
 
 function pointAt(route, at) {
-  const i = Math.max(1, route.points.findIndex(p => p.at >= at));
+  let lo = 1, i = route.points.length - 1;
+  while (lo < i) { const mid = (lo + i) >> 1; if (route.points[mid].at >= at) i = mid; else lo = mid + 1; }
   const a = route.points[i - 1], b = route.points[i], t = Math.min(1, Math.max(0, (at - a.at) / (b.at - a.at)));
   const [sx, sy] = offset(a, b);
   return { lat: a.lat + t * (b.lat - a.lat), lon: a.lon + t * (b.lon - a.lon), heading: (Math.atan2(sx, sy) / RAD + 360) % 360 };
@@ -634,9 +636,15 @@ function initMap() {
       paint: { 'line-color': '#b9c2b7', 'line-width': 7 } });
     map.addLayer({ id: 'picked', type: 'line', source: 'routes', filter: ['get', 'picked'], layout,
       paint: { 'line-color': '#66d11f', 'line-width': 9 } });
+    map.addSource('near', { type: 'geojson', data: NO_LINES });
+    map.addLayer({ id: 'near', type: 'line', source: 'near', layout, paint: { 'line-color': '#66d11f', 'line-width': 9 } });
     mapReady = true;
     drawRoutes();
   });
+  const hold = until => { heldUntil = until; };
+  map.getCanvasContainer().addEventListener('pointerdown', () => hold(Infinity));
+  for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, () => { if (heldUntil === Infinity) hold(performance.now() + 200); });
+  map.getCanvasContainer().addEventListener('wheel', () => hold(performance.now() + 400), { passive: true });
   map.on('dragstart', () => { following = false; syncMapKeys(); });
   // Keep a pinch zoom while following; programmatic moves carry no originalEvent.
   map.on('zoomend', e => { if (nav && e.originalEvent) userZoom = map.getZoom(); });
@@ -653,18 +661,13 @@ function initMap() {
   });
 }
 
-// While riding, only the part still ahead is drawn.
-function ahead(route) {
-  if (!nav) return route.points.map(lonLat);
-  const rest = route.points.filter(p => p.at > nav.progress);
-  return [pointAt(route, nav.progress), ...(rest.length ? rest : route.points.slice(-1))].map(lonLat);
-}
-
 function drawRoutes() {
   if (!mapReady) return;
-  const routes = nav ? [nav.route] : plan ? plan.routes : [], picked = nav ? nav.route : plan && plan.route;
-  map.getSource('routes').setData({ type: 'FeatureCollection', features: routes.map((r, index) => ({ type: 'Feature',
-    properties: { index, picked: r === picked }, geometry: { type: 'LineString', coordinates: ahead(r) } })) });
+  if (nav) drawNear(nav, nav.progress);
+  else map.getSource('near').setData(NO_LINES);
+  const routes = plan ? plan.routes : [], picked = plan && plan.route;
+  if (!nav) map.getSource('routes').setData({ type: 'FeatureCollection', features: routes.map((r, index) => ({ type: 'Feature',
+    properties: { index, picked: r === picked }, geometry: { type: 'LineString', coordinates: r.points.map(lonLat) } })) });
   const dest = nav ? nav.dest : plan && plan.dest;
   if (pin && pin.dest === dest) return;
   if (pin) pin.remove();
@@ -694,18 +697,93 @@ function showMe(at, heading) {
     const el = document.createElement('div');
     el.className = 'me';
     el.innerHTML = '<svg viewBox="0 0 40 40" width="40" height="40" aria-hidden="true"><path d="M20 3 35 36 20 28 5 36Z" fill="#fff" stroke="#060706" stroke-width="3" stroke-linejoin="round"/></svg>';
-    marker = new maplibregl.Marker({ element: el, rotationAlignment: 'map', pitchAlignment: 'map' }).setLngLat(lonLat(at)).addTo(map);
+    marker = new maplibregl.Marker({ element: el, rotationAlignment: 'map', pitchAlignment: 'map', subpixelPositioning: true }).setLngLat(lonLat(at)).addTo(map);
   }
   marker.setLngLat(lonLat(at));
   if (heading !== null) marker.setRotation(heading);
 }
 
-function follow(at, heading, speed) {
-  if (!map) return;
-  showMe(at, heading);
-  if (!following) return;
-  map.easeTo({ center: lonLat(at), bearing: northUp ? 0 : heading, pitch: northUp ? 0 : 50, zoom: userZoom ?? (speed > 20 ? 15.5 : 16.7), duration: 950,
-    easing: t => t, padding: { top: 120, bottom: 0, left: 0, right: 0 } });
+// ---- smooth motion: GPS reports about once a second, so every frame predicts where the bike is now ----
+// Only the map uses the prediction; the dash and the distances always use the real fix.
+let cam = null;        // camera state while following; null means start again from wherever the map is
+let heldUntil = 0;     // the rider's fingers win over the camera
+const LINE_MS = 200, CHUNK_M = 1000;
+const ease = (dt, seconds) => 1 - Math.exp(-dt / seconds);
+const turnTo = (from, to, k) => from + (((to - from) % 360 + 540) % 360 - 180) * k;
+
+function setPose(me, fix, onRoute) {
+  me.pose = { fix, onRoute, time: performance.now() };
+}
+
+function animate(me) {
+  let before = performance.now(), lineAt = 0, shown = null, head = null, place = null, mode = null, rest = { lat: 0, lon: 0 };
+  const frame = now => {
+    if (nav !== me) return;
+    requestAnimationFrame(frame);
+    const dt = Math.min(0.25, Math.max(0, (now - before) / 1000));
+    before = now;
+    if (!me.pose || !map) return;
+    const { fix, onRoute, time } = me.pose, ran = fix.speed * Math.min(1.5, Math.max(0, (now - time) / 1000));
+    if (mode !== me.route) shown = null;
+    let goal;
+    if (onRoute) {
+      const at = Math.min(me.route.total, me.progress + ran);
+      if (shown === null || Math.abs(at - shown) > 80) shown = at;
+      else shown = Math.min(me.route.total, Math.max(shown, shown + fix.speed * dt + (at - shown - fix.speed * dt) * ease(dt, 0.5)));
+      goal = pointAt(me.route, shown);
+    } else {
+      const h = (fix.heading ?? head ?? 0) * RAD;
+      goal = { lat: fix.lat + ran * Math.cos(h) / M_PER_DEG, lon: fix.lon + ran * Math.sin(h) / (M_PER_DEG * Math.cos(fix.lat * RAD)),
+        heading: fix.heading ?? head ?? 0 };
+    }
+    // Switching between route and raw GPS, or a new raw fix, glides instead of jumping.
+    const kind = onRoute ? me.route : me.pose;
+    if (place && mode !== kind) rest = { lat: place.lat - goal.lat, lon: place.lon - goal.lon };
+    mode = kind;
+    const fade = 1 - ease(dt, 0.35);
+    rest.lat *= fade;
+    rest.lon *= fade;
+    place = { lat: goal.lat + rest.lat, lon: goal.lon + rest.lon };
+    head = head === null ? goal.heading : turnTo(head, goal.heading, ease(dt, 0.3));
+    if (following && now > heldUntil) moveCamera(place, head, fix.speed, dt);
+    else cam = null;
+    showMe(place, head);
+    if (onRoute && now - lineAt > LINE_MS) { lineAt = now; drawNear(me, shown); }
+  };
+  requestAnimationFrame(frame);
+}
+
+function moveCamera(place, head, speed, dt) {
+  if (!cam) {
+    const c = map.getCenter();
+    cam = { lat: c.lat - place.lat, lon: c.lng - place.lon, bearing: map.getBearing(), pitch: map.getPitch(), zoom: map.getZoom(), top: map.getPadding().top || 0 };
+  }
+  const k = ease(dt, 0.35);
+  cam.lat -= cam.lat * k;
+  cam.lon -= cam.lon * k;
+  cam.bearing = turnTo(cam.bearing, northUp ? 0 : head, k);
+  cam.pitch += ((northUp ? 0 : 50) - cam.pitch) * k;
+  cam.zoom += ((userZoom ?? (speed > 20 ? 15.5 : 16.7)) - cam.zoom) * k;
+  cam.top += (120 - cam.top) * k;
+  map.jumpTo({ center: [place.lon + cam.lon, place.lat + cam.lat], bearing: cam.bearing, pitch: cam.pitch, zoom: cam.zoom,
+    padding: { top: cam.top, bottom: 0, left: 0, right: 0 } });
+}
+
+const lineData = (route, from, to) => {
+  const line = [pointAt(route, from), ...route.points.filter(p => p.at > from && p.at < to), pointAt(route, to)].map(lonLat);
+  return { type: 'Feature', properties: { picked: true, index: 0 }, geometry: { type: 'LineString', coordinates: line } };
+};
+const NO_LINES = { type: 'FeatureCollection', features: [] };
+
+// The near stretch is redrawn often and stays short; the rest of the route changes once per kilometre.
+function drawNear(me, at) {
+  if (!mapReady) return;
+  const split = Math.min(me.route.total, (Math.floor(at / CHUNK_M) + 2) * CHUNK_M);
+  map.getSource('near').setData(at < split ? lineData(me.route, at, split) : NO_LINES);
+  if (me.split === split && me.drawn === me.route) return;
+  me.split = split;
+  me.drawn = me.route;
+  map.getSource('routes').setData(split < me.route.total ? lineData(me.route, split, me.route.total) : NO_LINES);
 }
 
 async function locateMe() {
@@ -785,6 +863,8 @@ function startNav(simulated) {
   showCue('', 'Aguardando GPS…');
   log(`navegação iniciada${simulated ? ' (simulação)' : ''}: ${showMetres(roundMetres(me.route.total))}`);
   keepAwake();
+  cam = null;
+  animate(me);
   if (!simulated && !trip) startTrip(true);
   if (simulated) {
     let at = 0;
@@ -841,7 +921,7 @@ function onFix(me, fix) {
     if (any.off < 15) hit = any;
   }
   if (hit.off > limit) {
-    follow(fix, fix.heading ?? (map ? map.getBearing() : 0), fix.speed);
+    setPose(me, fix, false);
     if (++me.off >= OFF_ROUTE_FIXES) reroute(me, fix);
     return;
   }
@@ -850,9 +930,7 @@ function onFix(me, fix) {
   if (hit.off <= OFF_ROUTE_M) me.joined = true;
   // Ignore small backward jitter so a finished turn does not come back.
   if (hit.at > me.progress || me.progress - hit.at > 30) me.progress = hit.at;
-  const spot = pointAt(route, me.progress);
-  follow(spot, spot.heading, fix.speed);
-  drawRoutes();
+  setPose(me, fix, true);
   render(me);
 }
 
@@ -885,6 +963,7 @@ async function reroute(me, fix) {
     const [route] = await fetchRoutes(fix, me.dest, false);
     if (nav !== me || !me.lost) return; // stopped, or back on the old route meanwhile
     Object.assign(me, { route, progress: 0, joined: false, off: 0, lost: false, retryMs: 10000 });
+    setPose(me, fix, true);
     drawRoutes();
     log('rota recalculada');
     render(me);
@@ -1075,7 +1154,7 @@ $('connect').onclick = async () => {
     setState(isSecureContext ? 'Navegador sem Web Bluetooth: use o Chrome no Android ou no PC, ou o Bluefy no iPhone' : 'Abra por localhost ou HTTPS: o Bluetooth exige isso', 'error');
     return;
   }
-  log(`página v8; busca ${$('all').checked ? 'sem filtro' : 'por Kawasaki'}; ${navigator.userAgent}`);
+  log(`página v9; busca ${$('all').checked ? 'sem filtro' : 'por Kawasaki'}; ${navigator.userAgent}`);
   try {
     const device = await navigator.bluetooth.requestDevice($('all').checked
       ? { acceptAllDevices: true, optionalServices: [SERVICE] }
@@ -1105,7 +1184,7 @@ async function findKnown() {
   $('again').hidden = !known;
 }
 findKnown();
-$('again').onclick = () => { if (known && !link) { log('página v8; reconexão direta'); open(known, false); } };
+$('again').onclick = () => { if (known && !link) { log('página v9; reconexão direta'); open(known, false); } };
 // Release the motorcycle when the page is reloaded or closed; otherwise it can stay held and vanish from scans.
 window.addEventListener('pagehide', () => {
   bike = null;
@@ -1180,25 +1259,24 @@ async function choose(dest) {
     buttons.forEach(b => { b.disabled = false; });
   }
 }
-function recenter() { const p = pointAt(nav.route, nav.progress); follow(p, p.heading, nav.speed); }
 $('locate').onclick = () => {
   following = true;
   userZoom = null;
   syncMapKeys();
-  if (nav) recenter(); else locateMe();
+  if (!nav) locateMe(); // while riding, the animation brings the camera back
 };
 function zoomBy(step) {
   if (!map) return;
   const zoom = Math.min(19, Math.max(3, (nav && userZoom !== null ? userZoom : map.getZoom()) + step));
   if (nav) userZoom = zoom;
-  map.easeTo({ zoom, duration: 250 });
+  if (!(nav && following)) map.easeTo({ zoom, duration: 250 });
 }
 $('zoomIn').onclick = () => zoomBy(1);
 $('zoomOut').onclick = () => zoomBy(-1);
 $('north').onclick = () => {
   northUp = !northUp;
   syncMapKeys();
-  if (nav && following) recenter(); else if (map) map.easeTo({ bearing: 0, pitch: 0, duration: 300 });
+  if (map && !(nav && following)) map.easeTo({ bearing: 0, pitch: 0, duration: 300 });
 };
 $('overview').onclick = () => { following = false; syncMapKeys(); showAllRoutes(); };
 function expandMap(on) {
