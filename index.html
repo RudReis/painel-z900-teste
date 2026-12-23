@@ -62,7 +62,20 @@
   .navigating #map { height:46vh; }
   .navigating header, .navigating #conn:has(#state.ready) { display:none; }
   .navigating main { padding-top:12px; }
-  main #locate { position:absolute; left:12px; top:14px; width:auto; background:#060706; }
+  #mapKeys { position:absolute; right:10px; top:10px; display:grid; gap:6px; }
+  main #mapKeys button, main #locate { width:48px; min-height:48px; padding:0; display:grid; place-items:center; background:#060706; }
+  main #locate { position:absolute; left:10px; bottom:14px; }
+  main #locate.away, main #mapKeys button[aria-pressed=true] { background:var(--green); color:#071002; }
+  #mapCue { position:absolute; left:10px; right:68px; top:10px; min-height:84px; padding:10px 14px; display:flex; align-items:center; gap:12px; background:#060706; clip-path:var(--cut); }
+  #mapCueIcon { width:60px; flex:none; }
+  #mapCueDist { display:block; font:800 2.2rem/1 var(--wide); }
+  #mapCueText { font:italic 700 1.1rem/1.2 var(--wide); }
+  .bigmap { overflow:hidden; }
+  .bigmap section { clip-path:none; }
+  .bigmap #mapBox { position:fixed; inset:0; z-index:10; background:var(--bg); }
+  .bigmap #map, .bigmap.navigating #map { height:100%; clip-path:none; }
+  .bigmap #locate { bottom:28px; }
+  body:not(.bigmap) #mapCue { display:none; }
   #map button { clip-path:none; min-height:0; }
   label { display:grid; gap:4px; color:var(--dim); font-size:.9rem; }
   label.check { display:flex; align-items:center; gap:8px; }
@@ -98,7 +111,7 @@
         <svg viewBox="0 0 330 240" fill="none" aria-hidden="true">
           <path d="M92 8H238L322 120 238 232H92L8 120Z" stroke="#2f352f" stroke-width="10"/>
           <path d="M100 24H230L302 120 230 216H100L28 120Z" stroke="#1f241f" stroke-width="3"/>
-          <path id="ring" d="M92 232L8 120 92 8H238L322 120 238 232" pathLength="100" stroke="#66d11f" stroke-width="10" stroke-dasharray="0 200"/>
+          <path id="ring" d="M165 232H92L8 120 92 8H238L322 120 238 232Z" pathLength="100" stroke="#66d11f" stroke-width="10" stroke-dasharray="0 200"/>
         </svg>
         <div id="cueIcon"></div>
         <div id="cueDist"></div>
@@ -114,7 +127,15 @@
     <div id="results"></div>
     <div id="mapBox">
       <div id="map" aria-label="Mapa. Toque para escolher o destino."></div>
-      <button id="locate">Minha posição</button>
+      <div id="mapCue" hidden><div id="mapCueIcon"></div><div><strong id="mapCueDist"></strong><span id="mapCueText"></span></div></div>
+      <div id="mapKeys">
+        <button id="expand" aria-label="Mapa em tela cheia" aria-pressed="false"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+        <button id="zoomIn" aria-label="Aproximar"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+        <button id="zoomOut" aria-label="Afastar"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+        <button id="north" aria-label="Norte sempre para cima" aria-pressed="false"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l5 9H7z" fill="currentColor"/><path d="M7 12h10l-5 9z"/></svg></button>
+        <button id="overview" aria-label="Ver rota inteira" hidden><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h7a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h7"/></svg></button>
+      </div>
+      <button id="locate" aria-label="Centralizar na minha posição"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
     </div>
     <div id="routes"></div>
     <div id="ready" class="row" hidden>
@@ -582,7 +603,7 @@ const position = () => new Promise((ok, fail) => navigator.geolocation.getCurren
   { enableHighAccuracy: true, timeout: 20000, maximumAge: 5000 }));
 
 // ---- map: optional; everything else works without it ----
-let map = null, mapReady = false, following = true, marker = null, pin = null;
+let map = null, mapReady = false, following = true, northUp = false, userZoom = null, marker = null, pin = null;
 const lonLat = p => [p.lon, p.lat];
 
 function pointAt(route, at) {
@@ -616,7 +637,9 @@ function initMap() {
     mapReady = true;
     drawRoutes();
   });
-  map.on('dragstart', () => { following = false; $('locate').textContent = nav ? 'Centralizar' : 'Minha posição'; });
+  map.on('dragstart', () => { following = false; syncMapKeys(); });
+  // Keep a pinch zoom while following; programmatic moves carry no originalEvent.
+  map.on('zoomend', e => { if (nav && e.originalEvent) userZoom = map.getZoom(); });
   map.on('click', e => {
     if (nav) return;
     if (plan) {
@@ -630,21 +653,39 @@ function initMap() {
   });
 }
 
+// While riding, only the part still ahead is drawn.
+function ahead(route) {
+  if (!nav) return route.points.map(lonLat);
+  const rest = route.points.filter(p => p.at > nav.progress);
+  return [pointAt(route, nav.progress), ...(rest.length ? rest : route.points.slice(-1))].map(lonLat);
+}
+
 function drawRoutes() {
   if (!mapReady) return;
   const routes = nav ? [nav.route] : plan ? plan.routes : [], picked = nav ? nav.route : plan && plan.route;
   map.getSource('routes').setData({ type: 'FeatureCollection', features: routes.map((r, index) => ({ type: 'Feature',
-    properties: { index, picked: r === picked }, geometry: { type: 'LineString', coordinates: r.points.map(lonLat) } })) });
+    properties: { index, picked: r === picked }, geometry: { type: 'LineString', coordinates: ahead(r) } })) });
   const dest = nav ? nav.dest : plan && plan.dest;
+  if (pin && pin.dest === dest) return;
   if (pin) pin.remove();
   pin = dest ? new maplibregl.Marker({ color: '#ffffff' }).setLngLat(lonLat(dest)).addTo(map) : null;
+  if (pin) pin.dest = dest;
+}
+
+function syncMapKeys() {
+  $('locate').classList.toggle('away', !!nav && !following);
+  $('overview').hidden = !nav && !plan;
+  $('mapCue').hidden = !nav;
+  $('north').setAttribute('aria-pressed', String(northUp));
 }
 
 function showAllRoutes() {
-  if (!map || !plan) return;
+  if (!map || !(plan || nav)) return;
+  const lines = nav ? [nav.route.points.filter(p => p.at >= nav.progress - 50)] : plan.routes.map(r => r.points);
+  map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
   const box = new maplibregl.LngLatBounds();
-  for (const r of plan.routes) for (const p of r.points) box.extend(lonLat(p));
-  map.fitBounds(box, { padding: 45, bearing: 0, pitch: 0, duration: 600 });
+  for (const line of lines) for (const p of line) box.extend(lonLat(p));
+  map.fitBounds(box, { padding: { top: document.body.classList.contains('bigmap') && nav ? 120 : 45, bottom: 45, left: 45, right: 75 }, bearing: 0, pitch: 0, duration: 600 });
 }
 
 function showMe(at, heading) {
@@ -663,7 +704,7 @@ function follow(at, heading, speed) {
   if (!map) return;
   showMe(at, heading);
   if (!following) return;
-  map.easeTo({ center: lonLat(at), bearing: heading, pitch: 50, zoom: speed > 20 ? 15.5 : 16.7, duration: 950,
+  map.easeTo({ center: lonLat(at), bearing: northUp ? 0 : heading, pitch: northUp ? 0 : 50, zoom: userZoom ?? (speed > 20 ? 15.5 : 16.7), duration: 950,
     easing: t => t, padding: { top: 120, bottom: 0, left: 0, right: 0 } });
 }
 
@@ -671,7 +712,7 @@ async function locateMe() {
   try {
     const me = await position();
     showMe(me, me.heading);
-    if (map && !nav && !plan) map.easeTo({ center: lonLat(me), zoom: 15, bearing: 0, pitch: 0, duration: 600 });
+    if (map && !nav && !plan) map.easeTo({ center: lonLat(me), zoom: 15, bearing: 0, pitch: 0, duration: 600, padding: { top: 0, bottom: 0, left: 0, right: 0 } });
     return me;
   } catch (e) { $('navInfo').textContent = gpsError(e); return null; }
 }
@@ -702,7 +743,7 @@ function navUi(info) {
   $('stop').hidden = !nav;
   $('cue').hidden = !nav;
   document.body.classList.toggle('navigating', !!nav);
-  $('locate').textContent = nav ? 'Centralizar' : 'Minha posição';
+  syncMapKeys();
   drawRoutes();
   if (info) $('navInfo').textContent = info;
   refreshButtons();
@@ -711,6 +752,10 @@ function navUi(info) {
 // The ring fills like the tachometer over the last 500 m before a turn.
 function showCue(dist, text, street = '', icon = null, m = Infinity) {
   $('gauge').hidden = icon === null;
+  $('mapCueIcon').innerHTML = icon === null ? '' : turnSvg(icon);
+  $('mapCueIcon').hidden = icon === null;
+  $('mapCueDist').textContent = dist;
+  $('mapCueText').textContent = street || text;
   if (icon !== null) $('cueIcon').innerHTML = turnSvg(icon);
   $('ring').setAttribute('stroke-dasharray', `${Math.max(0, 100 - m / 5)} 200`);
   $('cueDist').textContent = dist;
@@ -733,6 +778,7 @@ function startNav(simulated) {
     nextTry: 0, retryMs: 10000, lastFix: Date.now(), speed: 0, frame: null, watch: null, timer: 0, simulated };
   plan = null;
   following = true;
+  userZoom = null;
   demoRun++;
   navUi('Aguardando GPS…');
   $('cue').scrollIntoView({ block: 'start', behavior: 'smooth' });
@@ -773,6 +819,7 @@ function stopNav(info, lastFrame = clearFrame()) {
   sendNav(lastFrame);
   log(info.toLowerCase());
   navUi(info);
+  expandMap(false);
   if (trip && trip.auto) endTrip();
 }
 
@@ -805,6 +852,7 @@ function onFix(me, fix) {
   if (hit.at > me.progress || me.progress - hit.at > 30) me.progress = hit.at;
   const spot = pointAt(route, me.progress);
   follow(spot, spot.heading, fix.speed);
+  drawRoutes();
   render(me);
 }
 
@@ -1027,7 +1075,7 @@ $('connect').onclick = async () => {
     setState(isSecureContext ? 'Navegador sem Web Bluetooth: use o Chrome no Android ou no PC, ou o Bluefy no iPhone' : 'Abra por localhost ou HTTPS: o Bluetooth exige isso', 'error');
     return;
   }
-  log(`página v7; busca ${$('all').checked ? 'sem filtro' : 'por Kawasaki'}; ${navigator.userAgent}`);
+  log(`página v8; busca ${$('all').checked ? 'sem filtro' : 'por Kawasaki'}; ${navigator.userAgent}`);
   try {
     const device = await navigator.bluetooth.requestDevice($('all').checked
       ? { acceptAllDevices: true, optionalServices: [SERVICE] }
@@ -1057,7 +1105,7 @@ async function findKnown() {
   $('again').hidden = !known;
 }
 findKnown();
-$('again').onclick = () => { if (known && !link) { log('página v7; reconexão direta'); open(known, false); } };
+$('again').onclick = () => { if (known && !link) { log('página v8; reconexão direta'); open(known, false); } };
 // Release the motorcycle when the page is reloaded or closed; otherwise it can stay held and vanish from scans.
 window.addEventListener('pagehide', () => {
   bike = null;
@@ -1121,6 +1169,7 @@ async function choose(dest) {
     if (turn !== choosing || nav) return; // a newer choice won
     plan = { dest, routes, route: routes[0] };
     navUi(`${dest.name}. ${routes.length > 1 ? 'Escolha a rota.' : 'Só uma rota encontrada.'} Tempos sem trânsito.`);
+    expandMap(false);
     listRoutes();
     showMe(from, from.heading);
     showAllRoutes();
@@ -1131,10 +1180,34 @@ async function choose(dest) {
     buttons.forEach(b => { b.disabled = false; });
   }
 }
+function recenter() { const p = pointAt(nav.route, nav.progress); follow(p, p.heading, nav.speed); }
 $('locate').onclick = () => {
   following = true;
-  if (nav) { const p = pointAt(nav.route, nav.progress); follow(p, p.heading, nav.speed); } else locateMe();
+  userZoom = null;
+  syncMapKeys();
+  if (nav) recenter(); else locateMe();
 };
+function zoomBy(step) {
+  if (!map) return;
+  const zoom = Math.min(19, Math.max(3, (nav && userZoom !== null ? userZoom : map.getZoom()) + step));
+  if (nav) userZoom = zoom;
+  map.easeTo({ zoom, duration: 250 });
+}
+$('zoomIn').onclick = () => zoomBy(1);
+$('zoomOut').onclick = () => zoomBy(-1);
+$('north').onclick = () => {
+  northUp = !northUp;
+  syncMapKeys();
+  if (nav && following) recenter(); else if (map) map.easeTo({ bearing: 0, pitch: 0, duration: 300 });
+};
+$('overview').onclick = () => { following = false; syncMapKeys(); showAllRoutes(); };
+function expandMap(on) {
+  document.body.classList.toggle('bigmap', on);
+  $('expand').setAttribute('aria-pressed', String(on));
+  if (map) map.resize();
+}
+$('expand').onclick = () => expandMap(!document.body.classList.contains('bigmap'));
+document.addEventListener('keydown', e => { if (e.key === 'Escape') expandMap(false); });
 // Deferred scripts have run by now, so the map library is there if it could be loaded.
 document.addEventListener('DOMContentLoaded', async () => {
   initMap();
