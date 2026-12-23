@@ -366,10 +366,11 @@ $('connect').onclick = async () => {
     setState(isSecureContext ? 'Navegador sem Web Bluetooth: use o Chrome no Android ou no PC, ou o Bluefy no iPhone' : 'Abra por localhost ou HTTPS: o Bluetooth exige isso', 'error');
     return;
   }
+  log(`página v2; busca ${$('all').checked ? 'sem filtro' : 'por Kawasaki'}; ${navigator.userAgent}`);
   try {
     const device = await navigator.bluetooth.requestDevice($('all').checked
       ? { acceptAllDevices: true, optionalServices: [SERVICE] }
-      : { filters: [...ADVERTISED, SERVICE].map(s => ({ services: [s] })), optionalServices: [SERVICE] });
+      : { filters: [{ namePrefix: 'Kawasaki' }, ...[...ADVERTISED, SERVICE].map(s => ({ services: [s] }))], optionalServices: [SERVICE] });
     await open(device, false);
   } catch (e) {
     log(`${e.name}: ${e.message}`);
