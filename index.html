@@ -3,45 +3,63 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#060706">
 <title>Navegação no painel Z900</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.css" integrity="sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK" crossorigin="anonymous">
 <script defer src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.js" integrity="sha384-X6kbdejl82fAIaiA17OIV7LfhWyT6rQvwuUjE6h1+vcrMM+DMjVkzy6lgHDrNksF" crossorigin="anonymous"></script>
 <style>
-  :root { color-scheme: dark; --bg:#101311; --card:#1a1f1b; --line:#343c36; --text:#eef2ee; --dim:#a3aea5; --green:#6fdc3c; --red:#ff7b6b; }
-  * { box-sizing: border-box; }
+  :root { color-scheme: dark; --bg:#060706; --card:#121412; --key:#232723; --text:#f4f6f3; --dim:#a7aea6; --green:#66d11f; --red:#ff6a55;
+    --wide:'Avenir Next Condensed','Bahnschrift','Roboto Condensed','Arial Narrow',sans-serif;
+    --cut:polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px); }
+  * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--text); font:16px/1.45 system-ui,sans-serif; }
-  main { max-width:560px; margin:auto; padding:20px 16px 40px; display:grid; gap:16px; }
-  h1 { font-size:1.4rem; margin:0; }
+  main { max-width:560px; margin:auto; padding:0 12px 40px; display:grid; gap:12px; }
+  header { padding:22px 4px 6px; display:grid; gap:8px; }
+  h1 { font:italic 800 clamp(1.45rem,7vw,2rem)/1 var(--wide); margin:0; display:flex; align-items:center; gap:12px; }
+  h1::before { content:''; flex:none; width:30px; height:30px; background:var(--green); clip-path:polygon(45% 0,100% 0,55% 100%,0 100%); }
   p { margin:0; color:var(--dim); }
-  section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; display:grid; gap:12px; }
+  section, main > details { background:var(--card); clip-path:var(--cut); padding:18px 16px; }
+  section { display:grid; gap:12px; }
+  main > details { padding:2px 16px; }
+  main > details > summary { cursor:pointer; min-height:48px; display:flex; align-items:center; justify-content:space-between; font:italic 700 1.1rem var(--wide); }
+  main > details > summary::after { content:'+'; color:var(--green); font-size:1.5rem; }
+  main > details[open] > summary::after { content:'–'; }
+  main > details > section { padding:4px 0 14px; clip-path:none; }
   .row { display:flex; gap:8px; flex-wrap:wrap; }
   .row > * { flex:1 1 120px; min-width:0; }
-  button, select, input[type=number], input[type=search] { font:inherit; min-height:46px; border-radius:8px; border:1px solid var(--line); background:#252c27; color:var(--text); padding:8px 12px; width:100%; }
-  button { cursor:pointer; }
-  button.main { background:var(--green); border-color:var(--green); color:#0c1a05; font-weight:650; }
-  button:disabled { opacity:.45; cursor:default; }
-  :focus-visible { outline:2px solid var(--green); outline-offset:2px; }
+  button, select, input[type=number], input[type=search] { font:inherit; min-height:50px; border:0; border-radius:0; background:var(--key); color:var(--text); padding:8px 14px; width:100%; }
+  main button { cursor:pointer; clip-path:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px); }
+  main button.main { background:var(--green); color:#071002; font:italic 800 1.2rem var(--wide); }
+  main button:disabled { opacity:.45; cursor:default; }
+  :focus-visible { outline:3px solid #fff; outline-offset:-4px; }
+  main button.main:focus-visible { outline-color:#071002; }
   [hidden] { display:none !important; }
   a { color:inherit; }
-  main > details > summary { cursor:pointer; min-height:44px; display:flex; align-items:center; }
-  main > details { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:4px 16px; }
-  main > details > section { border:0; padding:0 0 12px; }
   .small { font-size:.8rem; }
   #searchForm input { flex:1 1 100%; }
-  #results { display:grid; gap:8px; }
-  #results button { text-align:left; }
-  #cueDist { font-size:3rem; font-weight:700; line-height:1.1; }
-  #cueText { font-size:1.3rem; font-weight:650; }
+  #results, #routes { display:grid; gap:8px; }
+  #results button, #routes button { text-align:left; border-left:5px solid transparent; }
+  #routes button[aria-pressed=true] { border-left-color:var(--green); background:#26371b; font-weight:650; }
+  #cue { display:grid; justify-items:center; text-align:center; }
+  #gauge { position:relative; width:min(100%,330px); aspect-ratio:33/24; }
+  #gauge > svg { position:absolute; inset:0; width:100%; height:100%; }
+  #cueIcon { position:absolute; left:50%; top:13%; width:36%; transform:translateX(-50%); }
+  #cueIcon svg, #turnIcon svg { display:block; width:100%; }
+  #cueDist { position:absolute; inset:auto 0 11%; font:800 2.7rem/1 var(--wide); font-variant-numeric:tabular-nums; }
+  #cueText { margin-top:10px; font:italic 800 1.6rem/1.15 var(--wide); }
+  #cueStreet { font-size:1.1rem; color:var(--text); }
+  #turnIcon { width:84px; margin:auto; }
   #mapBox { position:relative; }
-  #map { height:360px; border-radius:8px; overflow:hidden; color:#222; }
-  .navigating #map { height:58vh; }
-  #locate { position:absolute; left:10px; top:10px; width:auto; }
-  #routes { display:grid; gap:8px; }
-  #routes button { text-align:left; }
-  #routes button[aria-pressed=true] { border-color:var(--green); box-shadow:inset 0 0 0 1px var(--green); }
+  #map { height:360px; clip-path:var(--cut); color:#222; background:#0c0e0c; }
+  .navigating #map { height:46vh; }
+  .navigating header, .navigating #conn:has(#state.ready) { display:none; }
+  .navigating main { padding-top:12px; }
+  main #locate { position:absolute; left:12px; top:14px; width:auto; background:#060706; }
+  #map button { clip-path:none; min-height:0; }
   label { display:grid; gap:4px; color:var(--dim); font-size:.9rem; }
   label.check { display:flex; align-items:center; gap:8px; }
-  #state { font-weight:650; color:var(--text); }
+  input[type=checkbox] { width:20px; height:20px; accent-color:var(--green); flex:none; }
+  #state { font:italic 700 1.25rem/1.2 var(--wide); }
   #state.ready { color:var(--green); }
   #state.error { color:var(--red); }
   #hex { font:13px/1.5 ui-monospace,Consolas,monospace; overflow-wrap:anywhere; }
@@ -55,7 +73,7 @@
     <p>Feche o Rideology antes de conectar. Mexa no celular só com a moto parada.</p>
   </header>
 
-  <section aria-label="Conexão">
+  <section id="conn" aria-label="Conexão">
     <div id="state" role="status">Desconectado</div>
     <button id="again" class="main" hidden>Reconectar moto</button>
     <div class="row">
@@ -68,7 +86,15 @@
 
   <section aria-label="Navegação">
     <div id="cue" hidden>
-      <div id="cueDist"></div>
+      <div id="gauge">
+        <svg viewBox="0 0 330 240" fill="none" aria-hidden="true">
+          <path d="M92 8H238L322 120 238 232H92L8 120Z" stroke="#2f352f" stroke-width="10"/>
+          <path d="M100 24H230L302 120 230 216H100L28 120Z" stroke="#1f241f" stroke-width="3"/>
+          <path id="ring" d="M92 232L8 120 92 8H238L322 120 238 232" pathLength="100" stroke="#66d11f" stroke-width="10" stroke-dasharray="0 200"/>
+        </svg>
+        <div id="cueIcon"></div>
+        <div id="cueDist"></div>
+      </div>
       <div id="cueText"></div>
       <p id="cueStreet"></p>
     </div>
@@ -96,6 +122,7 @@
   <summary>Teste manual de ícones</summary>
   <section aria-label="Comando de navegação">
     <label>Ícone <select id="turn"></select></label>
+    <div id="turnIcon"></div>
     <div class="row">
       <button id="prev">Ícone anterior</button>
       <button id="next">Próximo ícone</button>
@@ -147,6 +174,33 @@ for (let i = 1; i <= 12; i++) TURNS.push(`Rotatória horária, saída ${i}`);
 for (let i = 1; i <= 12; i++) TURNS.push(`Rotatória anti-horária, saída ${i}`);
 TURNS.push('Partida', 'Destino');
 for (let i = 1; i <= 12; i++) TURNS.push(`Parada ${i}`);
+
+// ---- turn drawings, one per cluster icon ----
+// Right-hand shapes; left ones are mirrored. [route, arrow tip x, y, direction in degrees, roads not taken]
+const SHAPES = {
+  straight: ['M50 90V26', 50, 14, 0], turn: ['M34 90V40H68', 80, 40, 90], sharp: ['M32 90V24L62 56', 71, 65, 136],
+  slight: ['M38 90V60L62 34', 70, 25, 43], uturn: ['M30 90V40a19 19 0 0 1 38 0V60', 68, 74, 180],
+  fork: ['M50 90V62L70 34', 77, 24, 36, 'M50 62L28 30'], middle: ['M50 90V26', 50, 14, 0, 'M50 66L24 36M50 66L76 36'],
+  on: ['M30 90V68L62 40V28', 62, 15, 0, 'M62 90V40'], off: ['M36 90V62L64 38', 73, 30, 49, 'M36 62V14'],
+  merge: ['M66 90V66L46 46V28', 46, 15, 0, 'M46 90V46'] };
+const TURN_SHAPES = ['straight', '-turn', 'turn', '-sharp', 'sharp', '-slight', 'slight', '-uturn', 'uturn', '-fork', 'fork', 'middle',
+  '-on', 'on', '-off', 'off', '-merge', 'merge'];
+function turnSvg(id) {
+  const svg = body => `<svg viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="13" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+  const label = (n, y) => `<text x="50" y="${y}" font-size="30" font-weight="800" text-anchor="middle" fill="currentColor" stroke="none">${n}</text>`;
+  const head = (x, y, a) => `<path d="M0 0L17 22H-17Z" transform="translate(${x} ${y}) rotate(${a})" fill="currentColor" stroke="none"/>`;
+  if (id < 18) {
+    const name = TURN_SHAPES[id], [d, x, y, a, other] = SHAPES[name.replace('-', '')];
+    // Merging right means moving right, which is the mirror of the drawing's base.
+    const flip = name.startsWith('-') !== name.endsWith('merge');
+    return svg(`<g${flip ? ' transform="matrix(-1 0 0 1 100 0)"' : ''}>${other ? `<path d="${other}" opacity=".35"/>` : ''}<path d="${d}"/>${head(x, y, a)}</g>`);
+  }
+  // A roundabout shows its exit number; the real angle of the exit is unknown.
+  if (id < 42) return svg(`<g${id < 30 ? ' transform="matrix(-1 0 0 1 100 0)"' : ''}><path d="M50 96V80"/><path d="M50 78A29 29 0 1 0 25 34" stroke-width="10"/>${head(13, 49, 212)}</g>${label((id - 18) % 12 + 1, 60)}`);
+  if (id === 42) return svg('<circle cx="50" cy="50" r="24"/>');
+  const pinShape = '<path d="M50 90C30 64 22 54 22 40a28 28 0 0 1 56 0C78 54 70 64 50 90Z" stroke-width="9"/>';
+  return svg(pinShape + (id === 43 ? '<circle cx="50" cy="40" r="10" fill="currentColor" stroke="none"/>' : label(id - 43, 51)));
+}
 
 // ---- frames ----
 const hex = b => Array.from(b, x => x.toString(16).padStart(2, '0').toUpperCase()).join(' ');
@@ -521,19 +575,24 @@ function pointAt(route, at) {
 function initMap() {
   if (!window.maplibregl) { $('mapBox').hidden = true; log('mapa indisponível'); return; }
   try {
-    map = new maplibregl.Map({ container: 'map', style: 'https://tiles.openfreemap.org/styles/liberty',
+    map = new maplibregl.Map({ container: 'map', style: 'https://tiles.openfreemap.org/styles/dark',
       center: [-50, -15], zoom: 3, attributionControl: { compact: true } });
   } catch (e) { $('mapBox').hidden = true; map = null; log(`mapa indisponível: ${e.message}`); return; }
   map.on('load', () => {
     // Extruded buildings hide the streets once the map is tilted.
     for (const l of map.getStyle().layers) if (l.type === 'fill-extrusion') map.removeLayer(l.id);
+    // The stock dark style is too faint to read outdoors.
+    for (const l of map.getStyle().layers) {
+      if (l.type === 'line' && l['source-layer'] === 'transportation') map.setPaintProperty(l.id, 'line-color', /motorway|trunk|primary|major/.test(l.id) ? '#7d877c' : '#4b534b');
+      if (l.type === 'symbol') { map.setPaintProperty(l.id, 'text-color', '#e4e9e2'); map.setPaintProperty(l.id, 'text-halo-color', '#0c0e0c'); }
+    }
     document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
     map.addSource('routes', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     const layout = { 'line-cap': 'round', 'line-join': 'round' };
     map.addLayer({ id: 'others', type: 'line', source: 'routes', filter: ['!', ['get', 'picked']], layout,
-      paint: { 'line-color': '#7c8a94', 'line-width': 7 } });
+      paint: { 'line-color': '#b9c2b7', 'line-width': 7 } });
     map.addLayer({ id: 'picked', type: 'line', source: 'routes', filter: ['get', 'picked'], layout,
-      paint: { 'line-color': '#1769e0', 'line-width': 9 } });
+      paint: { 'line-color': '#66d11f', 'line-width': 9 } });
     mapReady = true;
     drawRoutes();
   });
@@ -558,7 +617,7 @@ function drawRoutes() {
     properties: { index, picked: r === picked }, geometry: { type: 'LineString', coordinates: r.points.map(lonLat) } })) });
   const dest = nav ? nav.dest : plan && plan.dest;
   if (pin) pin.remove();
-  pin = dest ? new maplibregl.Marker({ color: '#d63a2f' }).setLngLat(lonLat(dest)).addTo(map) : null;
+  pin = dest ? new maplibregl.Marker({ color: '#ffffff' }).setLngLat(lonLat(dest)).addTo(map) : null;
 }
 
 function showAllRoutes() {
@@ -573,7 +632,7 @@ function showMe(at, heading) {
   if (!marker) {
     const el = document.createElement('div');
     el.className = 'me';
-    el.innerHTML = '<svg viewBox="0 0 40 40" width="40" height="40" aria-hidden="true"><path d="M20 3 35 36 20 28 5 36Z" fill="#1769e0" stroke="#fff" stroke-width="3" stroke-linejoin="round"/></svg>';
+    el.innerHTML = '<svg viewBox="0 0 40 40" width="40" height="40" aria-hidden="true"><path d="M20 3 35 36 20 28 5 36Z" fill="#fff" stroke="#060706" stroke-width="3" stroke-linejoin="round"/></svg>';
     marker = new maplibregl.Marker({ element: el, rotationAlignment: 'map', pitchAlignment: 'map' }).setLngLat(lonLat(at)).addTo(map);
   }
   marker.setLngLat(lonLat(at));
@@ -629,7 +688,11 @@ function navUi(info) {
   refreshButtons();
 }
 
-function showCue(dist, text, street = '') {
+// The ring fills like the tachometer over the last 500 m before a turn.
+function showCue(dist, text, street = '', icon = null, m = Infinity) {
+  $('gauge').hidden = icon === null;
+  if (icon !== null) $('cueIcon').innerHTML = turnSvg(icon);
+  $('ring').setAttribute('stroke-dasharray', `${Math.max(0, 100 - m / 5)} 200`);
   $('cueDist').textContent = dist;
   $('cueText').textContent = text;
   $('cueStreet').textContent = street;
@@ -735,7 +798,7 @@ function render(me) {
   const cue = cues.find(c => c.until + 5 > me.progress) || cues[cues.length - 1];
   const dist = roundMetres(Math.max(0, cue.at - me.progress));
   navSend(me, turnByTurn(FLAG.NAVIGATING, cue.icon, 1, dist));
-  showCue(showMetres(dist), TURNS[cue.icon], cue.street);
+  showCue(showMetres(dist), TURNS[cue.icon], cue.street, cue.icon, dist);
   $('navInfo').textContent = `Faltam ${showMetres(roundMetres(left))}, cerca de ${showTime(duration * left / total)} sem trânsito.`;
 }
 
@@ -799,7 +862,7 @@ function currentFrame() {
   const d = Math.min(0xFFFFFF, Math.max(0, Math.round(Number($('distance').value) || 0)));
   return turnByTurn(FLAG.NAVIGATING, Number($('turn').value), Number($('unit').value), d);
 }
-const preview = () => { $('hex').textContent = hex(currentFrame()); };
+const preview = () => { $('turnIcon').innerHTML = turnSvg(Number($('turn').value)); $('hex').textContent = hex(currentFrame()); };
 for (const id of ['turn', 'distance', 'unit']) $(id).addEventListener('input', preview);
 preview();
 
@@ -830,7 +893,7 @@ $('connect').onclick = async () => {
     setState(isSecureContext ? 'Navegador sem Web Bluetooth: use o Chrome no Android ou no PC, ou o Bluefy no iPhone' : 'Abra por localhost ou HTTPS: o Bluetooth exige isso', 'error');
     return;
   }
-  log(`página v5; busca ${$('all').checked ? 'sem filtro' : 'por Kawasaki'}; ${navigator.userAgent}`);
+  log(`página v6; busca ${$('all').checked ? 'sem filtro' : 'por Kawasaki'}; ${navigator.userAgent}`);
   try {
     const device = await navigator.bluetooth.requestDevice($('all').checked
       ? { acceptAllDevices: true, optionalServices: [SERVICE] }
@@ -860,7 +923,7 @@ async function findKnown() {
   $('again').hidden = !known;
 }
 findKnown();
-$('again').onclick = () => { if (known && !link) { log('página v5; reconexão direta'); open(known, false); } };
+$('again').onclick = () => { if (known && !link) { log('página v6; reconexão direta'); open(known, false); } };
 // Release the motorcycle when the page is reloaded or closed; otherwise it can stay held and vanish from scans.
 window.addEventListener('pagehide', () => {
   bike = null;
